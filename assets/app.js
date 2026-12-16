@@ -32,6 +32,7 @@
 
   const els = {};
   let searchTimer = null;
+  let toastTimer = null;
 
   function $(id) {
     return document.getElementById(id);
@@ -63,7 +64,11 @@
       "paginationBar", "prevPageBtn", "nextPageBtn", "pageIndicator",
       "onlineSearchInput", "clearOnlineSearchBtn", "onlineCategorySelect", "chipOnlineResto",
       "onlineCountText", "onlineGrid", "onlineEmpty",
-      "scrollTopBtn",
+      "shareFiltersBtn", "footerTabOutlets", "footerTabOnline",
+      "footerShareBtn", "footerInfoBtn", "footerTopBtn",
+      "footerDatasetBadge", "visitorCounterWrap",
+      "busuanzi_value_site_pv", "busuanzi_value_site_uv",
+      "scrollTopBtn", "toastBanner",
     ].forEach((id) => {
       els[id] = $(id);
     });
@@ -412,6 +417,7 @@
       const fullAddress = [addr1, addr2].filter(Boolean).join(", ");
       const locLine = [area, city, pincode, stateName].filter(Boolean).join(" \u2022 ");
       const copyPayload = [outletName, fullAddress, area, city, pincode, stateName].filter(Boolean).join(", ");
+      const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(copyPayload)}`;
 
       const isQr = (flags & FLAG_QR) !== 0;
       const pills = [];
@@ -433,16 +439,33 @@
             </div>
             <div class="card-right-badges">
               <span class="pill ${isQr ? "pill-qr-yes" : "pill-qr-no"}">${isQr ? "QR Yes" : "QR No"}</span>
-              <button type="button" class="copy-btn" data-copy="${escapeHtml(copyPayload)}" title="Copy address">Copy</button>
             </div>
           </div>
           ${fullAddress ? `<p class="card-address">${escapeHtml(fullAddress)}</p>` : ""}
           <p class="card-location">${escapeHtml(locLine)}</p>
           <div class="pill-row">${pills.join("")}</div>
+          <div class="card-actions">
+            <a
+              class="card-action-btn card-action-maps"
+              href="${escapeHtml(mapsUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open ${escapeHtml(outletName)} in Google Maps"
+              title="Search address on Google Maps"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+              <span>Maps</span>
+            </a>
+            <button type="button" class="card-action-btn" data-copy="${escapeHtml(copyPayload)}" title="Copy address">Copy</button>
+          </div>
         </article>
       `);
     }
     els.outletsGrid.innerHTML = cardsHtml.join("");
+    syncUrlParams();
   }
 
   function renderOnlineMerchants() {
@@ -468,6 +491,7 @@
     if (filtered.length === 0) {
       els.onlineGrid.innerHTML = "";
       els.onlineEmpty.classList.remove("hidden");
+      syncUrlParams();
       return;
     }
     els.onlineEmpty.classList.add("hidden");
@@ -495,6 +519,7 @@
         `;
       })
       .join("");
+    syncUrlParams();
   }
 
   function populateOnlineCategories() {
@@ -563,27 +588,186 @@
     return ok;
   }
 
+  function readUrlParams() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "online") state.activeTab = "online";
+    if (params.has("q")) {
+      state.q = params.get("q") || "";
+      els.searchInput.value = state.q;
+    }
+    if (params.has("state")) state.stateVal = params.get("state") || "";
+    if (params.has("city")) state.cityVal = params.get("city") || "";
+    if (params.has("pin")) state.pincodeVal = params.get("pin") || "";
+    if (params.has("area")) state.areaVal = params.get("area") || "";
+    if (params.has("cat")) state.categoryVal = params.get("cat") || "";
+    if (params.has("cards")) {
+      const cardMap = { meal: FLAG_MEAL, resto: FLAG_RESTO, dining: FLAG_DINING };
+      (params.get("cards") || "").split(",").forEach((name) => {
+        const bit = cardMap[name.trim().toLowerCase()];
+        if (bit) state.selectedCards.add(bit);
+      });
+    }
+    if (params.get("match") === "all") state.cardMatchMode = "all";
+    if (params.get("qr") === "1") state.qrOnly = true;
+    const sortVal = params.get("sort");
+    if (sortVal === "outlet_name" || sortVal === "city" || sortVal === "pincode") {
+      state.sortBy = sortVal;
+      els.sortSelect.value = sortVal;
+    }
+    const ps = Number(params.get("ps"));
+    if (ps === 24 || ps === 48 || ps === 96) {
+      state.pageSize = ps;
+      els.pageSizeSelect.value = String(ps);
+    }
+    const pg = Number(params.get("page"));
+    if (Number.isInteger(pg) && pg > 1) state.page = pg;
+
+    if (params.has("oq")) {
+      state.onlineQ = params.get("oq") || "";
+      els.onlineSearchInput.value = state.onlineQ;
+    }
+    if (params.has("ocat")) state.onlineCat = params.get("ocat") || "";
+    if (params.get("oresto") === "1") {
+      state.onlineRestoOnly = true;
+      els.chipOnlineResto.classList.add("active");
+    }
+  }
+
+  function syncUrlParams() {
+    if (!state.dir) return;
+    const params = new URLSearchParams();
+    if (state.activeTab === "online") params.set("tab", "online");
+    if (state.q.trim()) params.set("q", state.q.trim());
+    if (state.stateVal) params.set("state", state.stateVal);
+    if (state.cityVal) params.set("city", state.cityVal);
+    if (state.pincodeVal) params.set("pin", state.pincodeVal);
+    if (state.areaVal) params.set("area", state.areaVal);
+    if (state.categoryVal) params.set("cat", state.categoryVal);
+    if (state.selectedCards.size > 0) {
+      const names = [];
+      if (state.selectedCards.has(FLAG_MEAL)) names.push("meal");
+      if (state.selectedCards.has(FLAG_RESTO)) names.push("resto");
+      if (state.selectedCards.has(FLAG_DINING)) names.push("dining");
+      if (names.length > 0) params.set("cards", names.join(","));
+    }
+    if (state.cardMatchMode === "all") params.set("match", "all");
+    if (state.qrOnly) params.set("qr", "1");
+    if (state.sortBy !== "pincode") params.set("sort", state.sortBy);
+    if (state.pageSize !== 24) params.set("ps", String(state.pageSize));
+    if (state.page > 1) params.set("page", String(state.page));
+    if (state.onlineQ.trim()) params.set("oq", state.onlineQ.trim());
+    if (state.onlineCat) params.set("ocat", state.onlineCat);
+    if (state.onlineRestoOnly) params.set("oresto", "1");
+
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    const currUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currUrl) {
+      try {
+        window.history.replaceState(null, "", nextUrl);
+      } catch (_) {
+        // Ignore history restrictions on file://
+      }
+    }
+  }
+
+  function showToast(message) {
+    if (!els.toastBanner) return;
+    els.toastBanner.textContent = message;
+    els.toastBanner.classList.add("visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      els.toastBanner.classList.remove("visible");
+    }, 2200);
+  }
+
+  async function shareCurrentView() {
+    syncUrlParams();
+    const shareUrl = window.location.href;
+    const summary = els.filterSummaryText ? els.filterSummaryText.textContent : "Pluxee Directory";
+    const shareText = state.activeTab === "online"
+      ? "Browse Pluxee Online Brands directory"
+      : `Browse Pluxee Outlets (${summary})`;
+
+    if (navigator.share && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "Pluxee Directory", text: shareText, url: shareUrl });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+    const copied = await copyText(shareUrl);
+    showToast(copied ? "Share link copied to clipboard" : "Unable to copy share link");
+  }
+
+  function switchTab(nextTab, scrollTop = false) {
+    state.activeTab = nextTab === "online" ? "online" : "outlets";
+    const isOutlets = state.activeTab === "outlets";
+    els.tabOutlets.classList.toggle("active", isOutlets);
+    els.tabOnline.classList.toggle("active", !isOutlets);
+    els.tabOutlets.setAttribute("aria-selected", String(isOutlets));
+    els.tabOnline.setAttribute("aria-selected", String(!isOutlets));
+    els.outletsView.classList.toggle("hidden", !isOutlets);
+    els.onlineView.classList.toggle("hidden", isOutlets);
+    if (!isOutlets) renderOnlineMerchants();
+    else syncUrlParams();
+    if (scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function initVisitorCounter() {
+    const host = window.location.hostname;
+    const isLocal = window.location.protocol === "file:" || host === "localhost" || host === "127.0.0.1" || host === "";
+    if (isLocal || !els.visitorCounterWrap || !els.busuanzi_value_site_pv) return;
+
+    const revealIfPopulated = () => {
+      const pv = (els.busuanzi_value_site_pv.textContent || "").trim();
+      const uv = (els.busuanzi_value_site_uv?.textContent || "").trim();
+      if (pv) {
+        const uvWrap = document.getElementById("busuanzi_container_site_uv");
+        const sep = els.visitorCounterWrap.querySelector(".stat-sep");
+        if (uvWrap) uvWrap.classList.toggle("hidden", !uv);
+        if (sep) sep.classList.toggle("hidden", !uv);
+        els.visitorCounterWrap.classList.remove("hidden");
+        return true;
+      }
+      return false;
+    };
+
+    const observer = new MutationObserver(() => {
+      if (revealIfPopulated()) observer.disconnect();
+    });
+    observer.observe(els.busuanzi_value_site_pv, { childList: true, characterData: true, subtree: true });
+    if (els.busuanzi_value_site_uv) {
+      observer.observe(els.busuanzi_value_site_uv, { childList: true, characterData: true, subtree: true });
+    }
+
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = "https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js";
+    script.onerror = () => observer.disconnect();
+    setTimeout(() => {
+      if (!revealIfPopulated()) observer.disconnect();
+    }, 6000);
+    document.body.appendChild(script);
+  }
+
+  function registerServiceWorker() {
+    if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("./sw.js").catch(() => undefined);
+    }
+  }
+
   function bindEvents() {
     // Tab switching
     [els.tabOutlets, els.tabOnline].forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const next = btn.dataset.tab;
-        state.activeTab = next;
-        const isOutlets = next === "outlets";
-        els.tabOutlets.classList.toggle("active", isOutlets);
-        els.tabOnline.classList.toggle("active", !isOutlets);
-        els.tabOutlets.setAttribute("aria-selected", String(isOutlets));
-        els.tabOnline.setAttribute("aria-selected", String(!isOutlets));
-        els.outletsView.classList.toggle("hidden", !isOutlets);
-        els.onlineView.classList.toggle("hidden", isOutlets);
-        if (!isOutlets) renderOnlineMerchants();
-      });
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
     // Animated collapse bar toggle
     els.filterToggleBar.addEventListener("click", toggleFilterCollapse);
 
-    // Search with tiny debounce for rapid keystrokes + keyboard / shortcut
+    // Search with tiny debounce for rapid keystrokes + keyboard / and Esc shortcuts
     els.searchInput.addEventListener("input", () => {
       state.q = els.searchInput.value;
       state.page = 1;
@@ -597,13 +781,39 @@
       computeAndRender();
       els.searchInput.focus();
     });
+
+    const closeInfo = () => {
+      if (typeof els.infoDialog.close === "function") {
+        if (els.infoDialog.open) els.infoDialog.close();
+      } else {
+        els.infoDialog.removeAttribute("open");
+      }
+    };
+
     document.addEventListener("keydown", (e) => {
-      if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "SELECT") {
+      const activeTag = document.activeElement ? document.activeElement.tagName : "";
+      if (e.key === "/" && activeTag !== "INPUT" && activeTag !== "SELECT" && activeTag !== "TEXTAREA") {
         e.preventDefault();
         if (state.activeTab === "outlets") {
           els.searchInput.focus();
         } else {
           els.onlineSearchInput.focus();
+        }
+      } else if (e.key === "Escape") {
+        if (els.infoDialog.open || els.infoDialog.hasAttribute("open")) {
+          e.preventDefault();
+          closeInfo();
+        } else if (document.activeElement === els.searchInput && els.searchInput.value.length > 0) {
+          e.preventDefault();
+          state.q = "";
+          state.page = 1;
+          els.searchInput.value = "";
+          computeAndRender();
+        } else if (document.activeElement === els.onlineSearchInput && els.onlineSearchInput.value.length > 0) {
+          e.preventDefault();
+          state.onlineQ = "";
+          els.onlineSearchInput.value = "";
+          renderOnlineMerchants();
         }
       }
     });
@@ -697,8 +907,16 @@
       const copied = await copyText(text);
       const orig = btn.textContent;
       btn.textContent = copied ? "Copied" : "Failed";
+      showToast(copied ? "Address copied to clipboard" : "Unable to copy address");
       setTimeout(() => { btn.textContent = orig; }, 1200);
     });
+
+    // Share & footer quick actions
+    els.shareFiltersBtn.addEventListener("click", shareCurrentView);
+    els.footerShareBtn.addEventListener("click", shareCurrentView);
+    els.footerTabOutlets.addEventListener("click", () => switchTab("outlets", true));
+    els.footerTabOnline.addEventListener("click", () => switchTab("online", true));
+    els.footerTopBtn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 
     // Pagination
     els.pageSizeSelect.addEventListener("change", () => {
@@ -755,7 +973,7 @@
     });
 
     // Info dialog
-    els.infoBtn.addEventListener("click", () => {
+    const openInfo = () => {
       const d = state.dir || {};
       const o = state.online || {};
       els.infoDialogBody.innerHTML = `
@@ -763,17 +981,12 @@
         <div class="meta-kv"><span>Physical Outlets</span><strong>${(d.total_outlets || 0).toLocaleString()}</strong></div>
         <div class="meta-kv"><span>Online Brands</span><strong>${(o.total || 0).toLocaleString()}</strong></div>
         <div class="meta-kv"><span>States / Cities</span><strong>${(d.states?.length || 0)} / ${(d.cities?.length || 0).toLocaleString()}</strong></div>
-        <div class="meta-kv"><span>Source Workbook</span><strong>${escapeHtml(d.source_file || "—")}</strong></div>
-        <div class="meta-kv"><span>Generated At (UTC)</span><strong>${escapeHtml(d.generated_at || "—")}</strong></div>
-        <div class="meta-kv"><span>Architecture</span><strong>100% Static JSON + Client Engine</strong></div>
       `;
       if (typeof els.infoDialog.showModal === "function") els.infoDialog.showModal();
       else els.infoDialog.setAttribute("open", "");
-    });
-    const closeInfo = () => {
-      if (typeof els.infoDialog.close === "function") els.infoDialog.close();
-      else els.infoDialog.removeAttribute("open");
     };
+    els.infoBtn.addEventListener("click", openInfo);
+    els.footerInfoBtn.addEventListener("click", openInfo);
     els.closeInfoBtn.addEventListener("click", closeInfo);
     els.okInfoBtn.addEventListener("click", closeInfo);
     els.infoDialog.addEventListener("click", (e) => {
@@ -787,7 +1000,10 @@
     if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
       setFiltersExpanded(false);
     }
+    readUrlParams();
     bindEvents();
+    registerServiceWorker();
+    initVisitorCounter();
     renderLoadingSkeletons();
 
     try {
@@ -802,14 +1018,18 @@
       state.dir = dirData;
       state.online = onlineData;
 
-      els.periodBadge.textContent = `${dirData.directory_period || "Current"} \u2022 Static`;
+      const periodLabel = dirData.directory_period || "Current";
+      els.periodBadge.textContent = periodLabel;
       els.outletsTabCount.textContent = (dirData.total_outlets || 0).toLocaleString();
       els.onlineTabCount.textContent = (onlineData.total || 0).toLocaleString();
+      els.footerDatasetBadge.textContent = `${periodLabel} \u2022 ${(dirData.total_outlets || 0).toLocaleString()} Outlets \u2022 ${(onlineData.total || 0).toLocaleString()} Online`;
 
       buildSearchIndex(dirData);
       populateOnlineCategories();
+      if (state.onlineCat) els.onlineCategorySelect.value = state.onlineCat;
       computeAndRender();
-      renderOnlineMerchants();
+      if (state.activeTab === "online") switchTab("online");
+      else renderOnlineMerchants();
     } catch (err) {
       els.outletsGrid.innerHTML = "";
       els.loadErrorBanner.classList.remove("hidden");

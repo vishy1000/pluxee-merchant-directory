@@ -4,9 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta id="themeColorMeta" name="theme-color" content="#0f5d7a" />
-  <title>Pluxee Directory — Fast Cascading Search</title>
-  <meta name="description" content="Static GitHub Pages searchable Pluxee directory with cascading State, City, Pincode, Area, Card, and BQR filters." />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f5d7a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='3'/%3E%3Cpath d='M3 10h18M7 15h4'/%3E%3C/svg%3E" />
+  <title>Pluxee Directory — Outlet &amp; Online Brand Search</title>
+  <meta name="description" content="Search Pluxee Meal Pass, Resto Card, and Dining Card outlets and online brands across India by State, City, Pincode, Area, and Category." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Pluxee Directory" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -25,7 +30,7 @@
             <h1>Pluxee Directory</h1>
             <span id="periodBadge" class="badge badge-period">Loading…</span>
           </div>
-          <p class="brand-sub">Fast static cascading search • No maps</p>
+          <p class="brand-sub">Meal Pass, Resto &amp; Dining Finder</p>
         </div>
       </div>
 
@@ -133,6 +138,15 @@
                   <option value="outlet_name">Sort: Name (A&ndash;Z)</option>
                   <option value="city">Sort: City (A&ndash;Z)</option>
                 </select>
+                <button id="shareFiltersBtn" type="button" class="text-action-btn" title="Share current search and filters" aria-label="Share current view">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="18" cy="5" r="3"></circle>
+                    <circle cx="6" cy="12" r="3"></circle>
+                    <circle cx="18" cy="19" r="3"></circle>
+                    <path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"></path>
+                  </svg>
+                  <span class="hide-xs">Share</span>
+                </button>
                 <button id="resetFiltersBtn" type="button" class="text-reset-btn">Reset All</button>
               </div>
             </div>
@@ -225,6 +239,77 @@
     </section>
   </main>
 
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-grid">
+        <section class="footer-col">
+          <h2 class="footer-heading">Pluxee Directory</h2>
+          <p class="footer-copy">
+            Search India&rsquo;s Pluxee Meal Pass, Resto Card, and Dining Card physical outlets and online brands by location, category, and QR acceptance.
+          </p>
+          <p class="footer-disclaimer">
+            Unofficial community index compiled from public Pluxee merchant lists. Store acceptance may change; please confirm before payment.
+          </p>
+        </section>
+
+        <section class="footer-col">
+          <h2 class="footer-heading">Quick Actions</h2>
+          <div class="footer-actions">
+            <button id="footerTabOutlets" type="button" class="footer-link-btn">Physical Outlets</button>
+            <button id="footerTabOnline" type="button" class="footer-link-btn">Online Brands</button>
+            <button id="footerShareBtn" type="button" class="footer-link-btn">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="18" cy="5" r="3"></circle>
+                <circle cx="6" cy="12" r="3"></circle>
+                <circle cx="18" cy="19" r="3"></circle>
+                <path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"></path>
+              </svg>
+              <span>Share Directory</span>
+            </button>
+            <button id="footerInfoBtn" type="button" class="footer-link-btn">Dataset Info</button>
+            <button id="footerTopBtn" type="button" class="footer-link-btn">Back to Top &uarr;</button>
+          </div>
+          <p class="kbd-tip hide-mobile">
+            Shortcuts: <kbd>/</kbd> Search &bull; <kbd>Esc</kbd> Clear / Close
+          </p>
+        </section>
+
+        <section class="footer-col">
+          <h2 class="footer-heading">Directory &amp; Links</h2>
+          <div class="footer-stats">
+            <div id="footerDatasetBadge" class="footer-stat-pill">Loading dataset&hellip;</div>
+            <div id="visitorCounterWrap" class="footer-stat-pill hidden" aria-label="Visitor count">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <span id="busuanzi_container_site_pv">Visits: <strong id="busuanzi_value_site_pv"></strong></span>
+              <span class="stat-sep" aria-hidden="true">&bull;</span>
+              <span id="busuanzi_container_site_uv">Visitors: <strong id="busuanzi_value_site_uv"></strong></span>
+            </div>
+          </div>
+          <div class="footer-links">
+            <a class="footer-link" href="https://github.com/guptavishu1000/pluxee-merchant-directory" target="_blank" rel="noopener noreferrer">GitHub Repository &nearr;</a>
+            <a class="footer-link" href="https://github.com/guptavishu1000/pluxee-merchant-directory/issues/new" target="_blank" rel="noopener noreferrer">Report Outdated Outlet &nearr;</a>
+            <a class="footer-link" href="https://github.com/guptavishu1000/pluxee-merchant-directory/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License &nearr;</a>
+          </div>
+        </section>
+      </div>
+
+      <div class="footer-bottom">
+        <p class="footer-made-by">
+          Made with <span class="heart" aria-label="love">&#10084;&#65039;</span> by
+          <a href="https://github.com/guptavishu1000" target="_blank" rel="noopener noreferrer">Vishesh Gupta</a>
+        </p>
+        <p class="footer-copyright">
+          &copy; 2026 Vishesh Gupta &bull; MIT License &bull; Cookie-Free
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toastBanner" class="toast-banner" role="status" aria-live="polite" aria-atomic="true"></div>
+
   <button id="scrollTopBtn" class="scroll-top-btn" type="button" aria-label="Back to search and filters">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="m18 15-6-6-6 6"></path>
@@ -235,7 +320,7 @@
   <!-- Dataset Info Modal -->
   <dialog id="infoDialog" class="info-dialog" aria-labelledby="infoDialogTitle">
     <div class="dialog-head">
-      <h2 id="infoDialogTitle">Static Directory Dataset</h2>
+      <h2 id="infoDialogTitle">Directory Dataset</h2>
       <button id="closeInfoBtn" type="button" class="icon-btn" aria-label="Close">&times;</button>
     </div>
     <div id="infoDialogBody" class="dialog-body"></div>
