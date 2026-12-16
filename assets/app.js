@@ -49,7 +49,7 @@
     [
       "periodBadge", "outletsTabCount", "onlineTabCount",
       "tabOutlets", "tabOnline", "outletsView", "onlineView",
-      "themeToggleBtn", "themeIconSun", "themeIconMoon",
+      "themeToggleBtn", "themeIconSun", "themeIconMoon", "themeColorMeta",
       "infoBtn", "infoDialog", "infoDialogBody", "closeInfoBtn", "okInfoBtn",
       "loadErrorBanner", "filterCard", "filterCollapsible",
       "filterToggleBar", "filterSummaryText", "filterToggleLabel",
@@ -61,8 +61,9 @@
       "resultCountText", "queryTimeBadge", "pageSizeSelect",
       "outletsGrid", "outletsEmpty", "emptyResetBtn",
       "paginationBar", "prevPageBtn", "nextPageBtn", "pageIndicator",
-      "onlineSearchInput", "onlineCategorySelect", "chipOnlineResto",
+      "onlineSearchInput", "clearOnlineSearchBtn", "onlineCategorySelect", "chipOnlineResto",
       "onlineCountText", "onlineGrid", "onlineEmpty",
+      "scrollTopBtn",
     ].forEach((id) => {
       els[id] = $(id);
     });
@@ -71,6 +72,16 @@
   function initTheme() {
     const saved = localStorage.getItem("pluxee_theme") || "auto";
     applyTheme(saved);
+    if (window.matchMedia) {
+      const mql = window.matchMedia("(prefers-color-scheme: dark)");
+      const onSchemeChange = () => {
+        if ((document.documentElement.getAttribute("data-theme") || "auto") === "auto") {
+          applyTheme("auto");
+        }
+      };
+      if (typeof mql.addEventListener === "function") mql.addEventListener("change", onSchemeChange);
+      else if (typeof mql.addListener === "function") mql.addListener(onSchemeChange);
+    }
     els.themeToggleBtn.addEventListener("click", () => {
       const curr = document.documentElement.getAttribute("data-theme") || "auto";
       const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -87,6 +98,9 @@
     const isDark = mode === "dark" || (mode === "auto" && prefersDark);
     els.themeIconSun.classList.toggle("hidden", !isDark);
     els.themeIconMoon.classList.toggle("hidden", isDark);
+    if (els.themeColorMeta) {
+      els.themeColorMeta.setAttribute("content", isDark ? "#0b1220" : "#0f5d7a");
+    }
   }
 
   function renderLoadingSkeletons() {
@@ -363,7 +377,8 @@
     if (state.page > totalPages) state.page = totalPages;
     if (state.page < 1) state.page = 1;
 
-    els.resultCountText.textContent = `${total.toLocaleString()} matching outlets (Page ${state.page.toLocaleString()} / ${totalPages.toLocaleString()})`;
+    const outletWord = total === 1 ? "outlet" : "outlets";
+    els.resultCountText.textContent = `${total.toLocaleString()} ${outletWord} \u2022 Page ${state.page.toLocaleString()} / ${totalPages.toLocaleString()}`;
     els.pageIndicator.textContent = `Page ${state.page.toLocaleString()} of ${totalPages.toLocaleString()}`;
     els.prevPageBtn.disabled = state.page <= 1;
     els.nextPageBtn.disabled = state.page >= totalPages;
@@ -447,7 +462,9 @@
       return true;
     });
 
-    els.onlineCountText.textContent = `${filtered.length} online brands`;
+    els.clearOnlineSearchBtn.classList.toggle("hidden", state.onlineQ.length === 0);
+    const brandWord = filtered.length === 1 ? "brand" : "brands";
+    els.onlineCountText.textContent = `${filtered.length} online ${brandWord}`;
     if (filtered.length === 0) {
       els.onlineGrid.innerHTML = "";
       els.onlineEmpty.classList.remove("hidden");
@@ -507,12 +524,43 @@
     computeAndRender();
   }
 
+  function setFiltersExpanded(expanded) {
+    state.filtersExpanded = expanded;
+    els.filterCard.classList.toggle("collapsed", !expanded);
+    els.filterCollapsible.setAttribute("aria-hidden", String(!expanded));
+    els.filterToggleBar.setAttribute("aria-expanded", String(expanded));
+    els.filterToggleLabel.textContent = expanded ? "Minimize" : "Show Filters";
+  }
+
   function toggleFilterCollapse() {
-    state.filtersExpanded = !state.filtersExpanded;
-    els.filterCard.classList.toggle("collapsed", !state.filtersExpanded);
-    els.filterCollapsible.setAttribute("aria-hidden", String(!state.filtersExpanded));
-    els.filterToggleBar.setAttribute("aria-expanded", String(state.filtersExpanded));
-    els.filterToggleLabel.textContent = state.filtersExpanded ? "Minimize" : "Show Filters";
+    setFiltersExpanded(!state.filtersExpanded);
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {
+        // Fallback to textarea copy below
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.pointerEvents = "none";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (_) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
   }
 
   function bindEvents() {
@@ -553,7 +601,6 @@
       if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "SELECT") {
         e.preventDefault();
         if (state.activeTab === "outlets") {
-          if (!state.filtersExpanded) toggleFilterCollapse();
           els.searchInput.focus();
         } else {
           els.onlineSearchInput.focus();
@@ -647,14 +694,10 @@
       const btn = e.target.closest("[data-copy]");
       if (!btn) return;
       const text = btn.dataset.copy || "";
-      try {
-        await navigator.clipboard.writeText(text);
-        const orig = btn.textContent;
-        btn.textContent = "Copied";
-        setTimeout(() => { btn.textContent = orig; }, 1200);
-      } catch (_) {
-        // Fallback ignored if clipboard blocked
-      }
+      const copied = await copyText(text);
+      const orig = btn.textContent;
+      btn.textContent = copied ? "Copied" : "Failed";
+      setTimeout(() => { btn.textContent = orig; }, 1200);
     });
 
     // Pagination
@@ -684,6 +727,12 @@
       state.onlineQ = els.onlineSearchInput.value;
       renderOnlineMerchants();
     });
+    els.clearOnlineSearchBtn.addEventListener("click", () => {
+      state.onlineQ = "";
+      els.onlineSearchInput.value = "";
+      renderOnlineMerchants();
+      els.onlineSearchInput.focus();
+    });
     els.onlineCategorySelect.addEventListener("change", () => {
       state.onlineCat = els.onlineCategorySelect.value;
       renderOnlineMerchants();
@@ -694,6 +743,15 @@
       els.chipOnlineResto.classList.toggle("active", state.onlineRestoOnly);
       els.chipOnlineResto.setAttribute("aria-pressed", String(state.onlineRestoOnly));
       renderOnlineMerchants();
+    });
+
+    // Floating scroll-to-top button
+    const syncScrollTopVisibility = () => {
+      els.scrollTopBtn.classList.toggle("visible", window.scrollY > 360);
+    };
+    window.addEventListener("scroll", syncScrollTopVisibility, { passive: true });
+    els.scrollTopBtn.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
 
     // Info dialog
@@ -718,11 +776,17 @@
     };
     els.closeInfoBtn.addEventListener("click", closeInfo);
     els.okInfoBtn.addEventListener("click", closeInfo);
+    els.infoDialog.addEventListener("click", (e) => {
+      if (e.target === els.infoDialog) closeInfo();
+    });
   }
 
   async function boot() {
     initDomRefs();
     initTheme();
+    if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
+      setFiltersExpanded(false);
+    }
     bindEvents();
     renderLoadingSkeletons();
 
