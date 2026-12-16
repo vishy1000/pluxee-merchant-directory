@@ -1,0 +1,16 @@
+# Python parser caches & temporary build artifacts
+__pycache__/
+*.py[cod]
+*.tmp
+
+# Raw workbooks (keep only generated JSON in repo)
+data_raw/
+*.xlsb
+*.xlsx
+*.xlsm
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
