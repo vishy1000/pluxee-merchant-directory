@@ -984,6 +984,10 @@ a {
   text-align: right;
 }
 
+.hide-mobile {
+  display: inline;
+}
+
 /* Responsive breakpoints */
 @media (max-width: 1080px) {
   .select-grid {
@@ -1024,13 +1028,24 @@ a {
   .brand-sub {
     display: none;
   }
+  .brand-title-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .hide-mobile {
+    display: none;
+  }
+  .header-actions {
+    flex-shrink: 0;
+  }
   .icon-btn {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
   }
   .pill-btn {
-    height: 42px;
-    padding: 0 12px;
+    height: 40px;
+    padding: 0 11px;
   }
   .tab-switcher {
     order: 3;

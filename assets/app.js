@@ -378,7 +378,7 @@
     if (state.page < 1) state.page = 1;
 
     const outletWord = total === 1 ? "outlet" : "outlets";
-    els.resultCountText.textContent = `${total.toLocaleString()} ${outletWord} \u2022 Page ${state.page.toLocaleString()} / ${totalPages.toLocaleString()}`;
+    els.resultCountText.innerHTML = `${total.toLocaleString()} ${outletWord}<span class="hide-mobile"> &bull; Page ${state.page.toLocaleString()} / ${totalPages.toLocaleString()}</span>`;
     els.pageIndicator.textContent = `Page ${state.page.toLocaleString()} of ${totalPages.toLocaleString()}`;
     els.prevPageBtn.disabled = state.page <= 1;
     els.nextPageBtn.disabled = state.page >= totalPages;
