@@ -1051,7 +1051,7 @@ a {
 .site-footer {
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
-  padding: 28px 0 24px;
+  padding: 28px 0 calc(76px + env(safe-area-inset-bottom));
 }
 
 .footer-grid {
@@ -1185,11 +1185,6 @@ a {
 .footer-made-by strong {
   color: var(--text);
   font-weight: 700;
-}
-
-.heart {
-  display: inline-block;
-  color: #ef4444;
 }
 
 /* Toast Notification */
