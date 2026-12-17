@@ -12,7 +12,7 @@
     pincodeCoords: null,
     pincodeCoordsPromise: null,
     userLoc: null,
-    nearMeRadiusKm: 5,
+    nearMeRadiusKm: 3,
     nearbyPins: false,
     activePinDistMap: null,
     nearbyPrefixFallback: "",
@@ -173,37 +173,58 @@
     state.activePinDistMap = null;
     state.nearbyPrefixFallback = "";
 
-    let origLat = null;
-    let origLon = null;
+    const pins = state.pincodeCoords?.pins;
+
     if (state.userLoc) {
-      origLat = state.userLoc.lat;
-      origLon = state.userLoc.lng;
-    } else if (state.nearbyPins && state.pincodeVal) {
-      const coords = state.pincodeCoords?.pins?.[state.pincodeVal];
-      if (coords) {
-        origLat = coords[0];
-        origLon = coords[1];
+      if (!pins) return;
+      const origLat = state.userLoc.lat;
+      const origLon = state.userLoc.lng;
+      const distMap = new Map();
+
+      if (state.nearMeRadiusKm === 1) {
+        // In 1 km mode, lock onto the single nearest GPS pincode and show its outlets
+        let bestPin = "";
+        let bestDist = Infinity;
+        for (const [pin, coords] of Object.entries(pins)) {
+          const d = haversineKm(origLat, origLon, coords[0], coords[1]);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPin = pin;
+          }
+        }
+        if (bestPin && bestDist <= 50) {
+          distMap.set(bestPin, bestDist);
+        }
       } else {
-        state.nearbyPrefixFallback = state.pincodeVal.slice(0, 5);
-        return;
+        const radius = state.nearMeRadiusKm;
+        for (const [pin, coords] of Object.entries(pins)) {
+          const d = haversineKm(origLat, origLon, coords[0], coords[1]);
+          if (d <= radius) distMap.set(pin, d);
+        }
       }
-    } else {
+      state.activePinDistMap = distMap;
       return;
     }
 
-    const pins = state.pincodeCoords?.pins;
-    if (!pins) return;
-
-    const distMap = new Map();
-    const radius = state.nearMeRadiusKm;
-    for (const [pin, coords] of Object.entries(pins)) {
-      const d = haversineKm(origLat, origLon, coords[0], coords[1]);
-      if (d <= radius) distMap.set(pin, d);
+    if (state.nearbyPins && state.pincodeVal) {
+      const coords = pins?.[state.pincodeVal];
+      if (!coords) {
+        state.nearbyPrefixFallback = state.pincodeVal.slice(0, 5);
+        return;
+      }
+      const origLat = coords[0];
+      const origLon = coords[1];
+      const distMap = new Map();
+      const radius = state.nearMeRadiusKm;
+      for (const [pin, pt] of Object.entries(pins)) {
+        const d = haversineKm(origLat, origLon, pt[0], pt[1]);
+        if (d <= radius) distMap.set(pin, d);
+      }
+      if (!distMap.has(state.pincodeVal)) {
+        distMap.set(state.pincodeVal, 0);
+      }
+      state.activePinDistMap = distMap;
     }
-    if (!state.userLoc && state.pincodeVal && !distMap.has(state.pincodeVal)) {
-      distMap.set(state.pincodeVal, 0);
-    }
-    state.activePinDistMap = distMap;
   }
 
   function computeAndRender() {
@@ -464,9 +485,14 @@
     const isNearMe = Boolean(state.userLoc);
     const hasManualPin = Boolean(!isNearMe && state.pincodeVal);
     const showRadius = isNearMe || (hasManualPin && state.nearbyPins && Boolean(state.activePinDistMap));
+    const singleMatchedPin = isNearMe && state.nearMeRadiusKm === 1 && state.activePinDistMap && state.activePinDistMap.size === 1
+      ? Array.from(state.activePinDistMap.keys())[0]
+      : "";
     els.nearMeBtn.classList.toggle("active", isNearMe);
     els.nearMeBtn.setAttribute("aria-pressed", String(isNearMe));
-    els.nearMeLabel.textContent = isNearMe ? `Near Me (${state.nearMeRadiusKm} km)` : "Near Me";
+    els.nearMeLabel.textContent = isNearMe
+      ? (singleMatchedPin ? `Near Me (1 km \u2022 ${singleMatchedPin})` : `Near Me (${state.nearMeRadiusKm} km)`)
+      : "Near Me";
     els.radiusWrap.classList.toggle("hidden", !showRadius);
     els.radiusSelect.value = String(state.nearMeRadiusKm);
     els.chipNearbyPins.classList.toggle("hidden", !hasManualPin);
@@ -477,7 +503,15 @@
   function renderActiveTagsAndSummary() {
     const tags = [];
     if (state.q.trim()) tags.push({ key: "q", label: `Search: "${state.q.trim()}"` });
-    if (state.userLoc) tags.push({ key: "nearme", label: `Near Me (${state.nearMeRadiusKm} km)` });
+    if (state.userLoc) {
+      const singlePin = state.nearMeRadiusKm === 1 && state.activePinDistMap && state.activePinDistMap.size === 1
+        ? Array.from(state.activePinDistMap.keys())[0]
+        : "";
+      tags.push({
+        key: "nearme",
+        label: singlePin ? `Near Me (1 km \u2022 ${singlePin})` : `Near Me (${state.nearMeRadiusKm} km)`,
+      });
+    }
     if (state.stateVal) tags.push({ key: "state", label: `State: ${state.stateVal}` });
     if (state.cityVal) tags.push({ key: "city", label: `City: ${state.cityVal}` });
     if (state.pincodeVal) {
@@ -676,7 +710,7 @@
   function resetAllFilters() {
     state.q = "";
     state.userLoc = null;
-    state.nearMeRadiusKm = 5;
+    state.nearMeRadiusKm = 3;
     state.nearbyPins = false;
     state.stateVal = "";
     state.cityVal = "";
@@ -690,7 +724,7 @@
     state.page = 1;
     els.searchInput.value = "";
     els.sortSelect.value = "pincode";
-    els.radiusSelect.value = "5";
+    els.radiusSelect.value = "3";
     computeAndRender();
   }
 
@@ -794,7 +828,7 @@
     if (state.pincodeVal) params.set("pin", state.pincodeVal);
     if (!state.userLoc && state.nearbyPins && state.pincodeVal) {
       params.set("nearby", "1");
-      if (state.nearMeRadiusKm !== 5) params.set("rad", String(state.nearMeRadiusKm));
+      if (state.nearMeRadiusKm !== 3) params.set("rad", String(state.nearMeRadiusKm));
     }
     if (state.areaVal) params.set("area", state.areaVal);
     if (state.categoryVal) params.set("cat", state.categoryVal);
@@ -1009,17 +1043,24 @@
         const pins = coordsData?.pins || {};
 
         let minDist = Infinity;
-        for (const pt of Object.values(pins)) {
+        let nearestPin = "";
+        for (const [pin, pt] of Object.entries(pins)) {
           const d = haversineKm(lat, lng, pt[0], pt[1]);
-          if (d < minDist) minDist = d;
+          if (d < minDist) {
+            minDist = d;
+            nearestPin = pin;
+          }
         }
-        if (minDist > 10) {
-          showToast("No outlets found within 10 km of your location");
+        if (minDist > 50) {
+          showToast("No outlets found near your current location");
           return;
         }
 
-        // Default to 5 km when an outlet pincode is within 5 km, otherwise expand to 10 km
-        const chosenRadius = minDist <= 5 ? 5 : 10;
+        // Default to 3 km (or expand to 5 / 10 km; if > 10 km, lock to single nearest pincode)
+        let chosenRadius = 1;
+        if (minDist <= 3) chosenRadius = 3;
+        else if (minDist <= 5) chosenRadius = 5;
+        else if (minDist <= 10) chosenRadius = 10;
 
         state.userLoc = { lat, lng };
         state.nearMeRadiusKm = chosenRadius;
@@ -1033,7 +1074,11 @@
         els.radiusSelect.value = String(chosenRadius);
         els.sortSelect.value = "distance";
         computeAndRender();
-        showToast(`Showing outlets within ${chosenRadius} km`);
+        showToast(
+          chosenRadius === 1 && nearestPin
+            ? `Showing outlets in nearest pincode ${nearestPin}`
+            : `Showing outlets within ${chosenRadius} km`
+        );
       } catch (err) {
         if (err && err.code === 1) {
           showToast("Location permission denied — pick City or Pincode instead");
@@ -1049,7 +1094,7 @@
     });
 
     els.radiusSelect.addEventListener("change", () => {
-      state.nearMeRadiusKm = Number(els.radiusSelect.value) || 5;
+      state.nearMeRadiusKm = Number(els.radiusSelect.value) || 3;
       state.page = 1;
       computeAndRender();
     });
