@@ -86,6 +86,29 @@
             <button id="clearSearchBtn" class="clear-input-btn hidden" type="button" aria-label="Clear search">&times;</button>
           </div>
 
+          <div class="location-bar">
+            <button id="nearMeBtn" type="button" class="filter-chip loc-chip" aria-pressed="false" title="Find outlets near your current GPS location">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+                <circle cx="12" cy="12" r="7"></circle>
+              </svg>
+              <span id="nearMeLabel">Near Me</span>
+            </button>
+            <label id="radiusWrap" class="nearby-radius-label hidden">
+              <span>Within</span>
+              <select id="radiusSelect" class="compact-select radius-select" aria-label="Nearby distance radius">
+                <option value="3">3 km</option>
+                <option value="5" selected>5 km</option>
+                <option value="10">10 km</option>
+                <option value="25">25 km</option>
+              </select>
+            </label>
+            <button id="chipNearbyPins" type="button" class="filter-chip hidden" aria-pressed="false" title="Include nearby pincodes within selected radius">
+              + Nearby Pincodes
+            </button>
+          </div>
+
           <div id="activeTagsRow" class="active-tags hidden" aria-label="Active filters"></div>
         </div>
 
@@ -136,6 +159,7 @@
               <div class="toolbar-right">
                 <select id="sortSelect" class="compact-select" aria-label="Sort order">
                   <option value="pincode">Sort: Pincode &rarr; Area</option>
+                  <option value="distance" id="sortDistanceOpt" hidden disabled>Sort: Nearest First</option>
                   <option value="outlet_name">Sort: Name (A&ndash;Z)</option>
                   <option value="city">Sort: City (A&ndash;Z)</option>
                 </select>
@@ -249,7 +273,7 @@
             Search India&rsquo;s Pluxee Meal Pass, Resto Card, and Dining Card physical outlets and online brands by location, category, and QR acceptance.
           </p>
           <p class="footer-disclaimer">
-            Unofficial community index compiled from public Pluxee merchant lists. Store acceptance may change; please confirm before payment.
+            Unofficial community index compiled from public Pluxee merchant lists. Store acceptance may change; please confirm before payment. Pincode coordinates via <a class="footer-inline-link" href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> (CC BY 4.0).
           </p>
         </section>
 

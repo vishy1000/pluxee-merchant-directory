@@ -15,6 +15,7 @@ if str(PARSER_DIR) not in sys.path:
     sys.path.insert(0, str(PARSER_DIR))
 
 from excel_to_json import export_static_json, parse_excel_workbook  # noqa: E402
+from build_pincode_coords import build_pincode_coords  # noqa: E402
 from pincode_state_map import resolve_state_from_pincode  # noqa: E402
 
 
@@ -111,6 +112,30 @@ class ExcelToJsonParserTests(unittest.TestCase):
         self.assertEqual(rows[1][9], 13)
         # Restaurant1 at 600002 kept separate with Resto Card (2) + QR (8) = 10
         self.assertEqual(rows[2][9], 10)
+
+    def test_build_pincode_coords_with_exact_and_prefix_fallback(self) -> None:
+        dir_path = Path(self.tmp.name) / "directory.json"
+        geo_path = Path(self.tmp.name) / "IN.txt"
+        out_path = Path(self.tmp.name) / "pincodes.json"
+
+        dir_path.write_text(
+            json.dumps({"rows": [["A", "B", "", "", "", 0, "110001", 0, 0, 1], ["C", "D", "", "", "", 0, "110002", 0, 0, 1]]}),
+            encoding="utf-8",
+        )
+        geo_path.write_text(
+            "\n".join([
+                "IN\t110001\tConnaught Place\tDelhi\t07\tNew Delhi\t\t\t\t28.6300\t77.2150\t4",
+                "IN\t110001\tJanpath\tDelhi\t07\tNew Delhi\t\t\t\t28.6330\t77.2190\t4",
+            ]),
+            encoding="utf-8",
+        )
+
+        stats = build_pincode_coords(dir_path, geo_path, out_path)
+        self.assertEqual(stats, {"total_dir_pins": 2, "exact": 1, "prefix_fallback": 1, "unresolved": 0})
+        coords = json.loads(out_path.read_text(encoding="utf-8"))
+        self.assertEqual(coords["attribution"], "GeoNames (CC BY 4.0)")
+        self.assertEqual(coords["pins"]["110001"], [28.6315, 77.217])
+        self.assertEqual(coords["pins"]["110002"], [28.6315, 77.217])
 
 
 if __name__ == "__main__":

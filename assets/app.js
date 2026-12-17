@@ -9,6 +9,13 @@
   const state = {
     dir: null,
     online: null,
+    pincodeCoords: null,
+    pincodeCoordsPromise: null,
+    userLoc: null,
+    nearMeRadiusKm: 5,
+    nearbyPins: false,
+    activePinDistMap: null,
+    nearbyPrefixFallback: "",
     searchStrings: [],
     matchingIndices: [],
     activeTab: "outlets",
@@ -55,10 +62,11 @@
       "loadErrorBanner", "filterCard", "filterCollapsible",
       "filterToggleBar", "filterSummaryText", "filterToggleLabel",
       "searchInput", "clearSearchBtn",
+      "nearMeBtn", "nearMeLabel", "radiusWrap", "radiusSelect", "chipNearbyPins",
       "stateSelect", "citySelect", "pincodeSelect", "areaSelect", "categorySelect",
       "chipMeal", "chipResto", "chipDining", "cntMeal", "cntResto", "cntDining",
       "chipMatchMode", "matchModeLabel", "chipQr", "cntQr",
-      "sortSelect", "resetFiltersBtn", "activeTagsRow",
+      "sortSelect", "sortDistanceOpt", "resetFiltersBtn", "activeTagsRow",
       "resultCountText", "queryTimeBadge", "pageSizeSelect",
       "outletsGrid", "outletsEmpty", "emptyResetBtn",
       "paginationBar", "prevPageBtn", "nextPageBtn", "pageIndicator",
@@ -126,9 +134,83 @@
     state.searchStrings = blobs;
   }
 
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function formatDistLabel(km) {
+    if (km === undefined || km === null) return "";
+    if (km < 1) return `~${Math.max(100, Math.round((km * 1000) / 50) * 50)} m`;
+    return `~${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+  }
+
+  async function ensurePincodeCoords() {
+    if (state.pincodeCoords) return state.pincodeCoords;
+    if (!state.pincodeCoordsPromise) {
+      state.pincodeCoordsPromise = fetch("./data/pincodes.json")
+        .then((resp) => {
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return resp.json();
+        })
+        .then((data) => {
+          state.pincodeCoords = data;
+          return data;
+        })
+        .catch((err) => {
+          state.pincodeCoordsPromise = null;
+          throw err;
+        });
+    }
+    return state.pincodeCoordsPromise;
+  }
+
+  function rebuildDistanceMap() {
+    state.activePinDistMap = null;
+    state.nearbyPrefixFallback = "";
+
+    let origLat = null;
+    let origLon = null;
+    if (state.userLoc) {
+      origLat = state.userLoc.lat;
+      origLon = state.userLoc.lng;
+    } else if (state.nearbyPins && state.pincodeVal) {
+      const coords = state.pincodeCoords?.pins?.[state.pincodeVal];
+      if (coords) {
+        origLat = coords[0];
+        origLon = coords[1];
+      } else {
+        state.nearbyPrefixFallback = state.pincodeVal.slice(0, 5);
+        return;
+      }
+    } else {
+      return;
+    }
+
+    const pins = state.pincodeCoords?.pins;
+    if (!pins) return;
+
+    const distMap = new Map();
+    const radius = state.nearMeRadiusKm;
+    for (const [pin, coords] of Object.entries(pins)) {
+      const d = haversineKm(origLat, origLon, coords[0], coords[1]);
+      if (d <= radius) distMap.set(pin, d);
+    }
+    if (!state.userLoc && state.pincodeVal && !distMap.has(state.pincodeVal)) {
+      distMap.set(state.pincodeVal, 0);
+    }
+    state.activePinDistMap = distMap;
+  }
+
   function computeAndRender() {
     if (!state.dir) return;
     const t0 = performance.now();
+
+    rebuildDistanceMap();
 
     const { rows, states, cities, categories } = state.dir;
     const stateIdxFilter = state.stateVal ? states.indexOf(state.stateVal) : -1;
@@ -136,6 +218,17 @@
     const catIdxFilter = state.categoryVal ? categories.indexOf(state.categoryVal) : -1;
     const pinFilter = state.pincodeVal;
     const areaNormFilter = state.areaVal.toLowerCase();
+    const isNearMe = Boolean(state.userLoc);
+    const isManualNearby = Boolean(!isNearMe && state.nearbyPins && pinFilter);
+    const isDistMode = isNearMe || isManualNearby;
+
+    const canSortDist = Boolean(isDistMode && state.activePinDistMap);
+    els.sortDistanceOpt.hidden = !canSortDist;
+    els.sortDistanceOpt.disabled = !canSortDist;
+    if (!canSortDist && state.sortBy === "distance") {
+      state.sortBy = "pincode";
+      els.sortSelect.value = "pincode";
+    }
 
     const tokens = state.q
       .trim()
@@ -154,7 +247,7 @@
     const cityCounts = new Int32Array(cities.length);
     const catCounts = new Int32Array(categories.length);
     const pinCounts = new Map();
-    const hasAreaScope = Boolean(state.stateVal || state.cityVal || pinFilter || tokens.length > 0);
+    const hasAreaScope = Boolean(state.stateVal || state.cityVal || pinFilter || isDistMode || tokens.length > 0);
     const areaCounts = hasAreaScope ? new Map() : null;
 
     let mealCount = 0;
@@ -188,6 +281,18 @@
       const kId = r[8];
       const flags = r[9];
 
+      const inNearMeRadius = !isNearMe || Boolean(state.activePinDistMap && state.activePinDistMap.has(pin));
+      let pinOk = true;
+      if (isNearMe) {
+        pinOk = inNearMeRadius && (pinFilter === "" || pin === pinFilter);
+      } else if (isManualNearby) {
+        if (state.activePinDistMap) pinOk = state.activePinDistMap.has(pin);
+        else if (state.nearbyPrefixFallback) pinOk = pin.startsWith(state.nearbyPrefixFallback);
+        else pinOk = pin === pinFilter;
+      } else {
+        pinOk = pinFilter === "" || pin === pinFilter;
+      }
+
       const cardOk = cardMask === 0
         ? true
         : (matchAllCards ? (flags & cardMask) === cardMask : (flags & cardMask) !== 0);
@@ -195,13 +300,13 @@
       const qrOk = needQr ? (flags & FLAG_QR) !== 0 : true;
 
       // Cross-filtered location cascade facets
-      if (cardOk && catOk && qrOk) {
+      if (cardOk && catOk && qrOk && inNearMeRadius) {
         if (sId >= 0) stateCounts[sId]++;
         if (stateIdxFilter === -1 || sId === stateIdxFilter) {
           if (cId >= 0) cityCounts[cId]++;
           if (cityIdxFilter === -1 || cId === cityIdxFilter) {
             if (pin) pinCounts.set(pin, (pinCounts.get(pin) || 0) + 1);
-            if (areaCounts && (pinFilter === "" || pin === pinFilter) && area) {
+            if (areaCounts && (pinFilter === "" || (isManualNearby ? pinOk : pin === pinFilter)) && area) {
               areaCounts.set(area, (areaCounts.get(area) || 0) + 1);
             }
           }
@@ -212,7 +317,7 @@
       const locOk =
         (stateIdxFilter === -1 || sId === stateIdxFilter) &&
         (cityIdxFilter === -1 || cId === cityIdxFilter) &&
-        (pinFilter === "" || pin === pinFilter) &&
+        pinOk &&
         (areaNormFilter === "" || area.toLowerCase() === areaNormFilter);
 
       if (!locOk) continue;
@@ -231,7 +336,15 @@
     }
 
     // Apply requested ordering (rows are pre-sorted by pincode -> area -> name)
-    if (state.sortBy === "outlet_name") {
+    if (state.sortBy === "distance" && state.activePinDistMap) {
+      matches.sort((a, b) => {
+        const da = state.activePinDistMap.get(rows[a][6]) ?? 999999;
+        const db = state.activePinDistMap.get(rows[b][6]) ?? 999999;
+        if (Math.abs(da - db) > 0.001) return da - db;
+        const cmp = rows[a][6].localeCompare(rows[b][6]);
+        return cmp !== 0 ? cmp : rows[a][0].localeCompare(rows[b][0]);
+      });
+    } else if (state.sortBy === "outlet_name") {
       matches.sort((a, b) => {
         const ra = rows[a];
         const rb = rows[b];
@@ -347,14 +460,34 @@
     els.chipQr.classList.toggle("active", state.qrOnly);
     els.chipQr.setAttribute("aria-pressed", String(state.qrOnly));
     els.clearSearchBtn.classList.toggle("hidden", state.q.length === 0);
+
+    const isNearMe = Boolean(state.userLoc);
+    const hasManualPin = Boolean(!isNearMe && state.pincodeVal);
+    const showRadius = isNearMe || (hasManualPin && state.nearbyPins && Boolean(state.activePinDistMap));
+    els.nearMeBtn.classList.toggle("active", isNearMe);
+    els.nearMeBtn.setAttribute("aria-pressed", String(isNearMe));
+    els.nearMeLabel.textContent = isNearMe ? `Near Me (${state.nearMeRadiusKm} km)` : "Near Me";
+    els.radiusWrap.classList.toggle("hidden", !showRadius);
+    els.radiusSelect.value = String(state.nearMeRadiusKm);
+    els.chipNearbyPins.classList.toggle("hidden", !hasManualPin);
+    els.chipNearbyPins.classList.toggle("active", hasManualPin && state.nearbyPins);
+    els.chipNearbyPins.setAttribute("aria-pressed", String(hasManualPin && state.nearbyPins));
   }
 
   function renderActiveTagsAndSummary() {
     const tags = [];
     if (state.q.trim()) tags.push({ key: "q", label: `Search: "${state.q.trim()}"` });
+    if (state.userLoc) tags.push({ key: "nearme", label: `Near Me (${state.nearMeRadiusKm} km)` });
     if (state.stateVal) tags.push({ key: "state", label: `State: ${state.stateVal}` });
     if (state.cityVal) tags.push({ key: "city", label: `City: ${state.cityVal}` });
-    if (state.pincodeVal) tags.push({ key: "pincode", label: `Pin: ${state.pincodeVal}` });
+    if (state.pincodeVal) {
+      tags.push({
+        key: "pincode",
+        label: state.nearbyPins && !state.userLoc
+          ? `Pin: ${state.pincodeVal} (+${state.nearMeRadiusKm} km)`
+          : `Pin: ${state.pincodeVal}`,
+      });
+    }
     if (state.areaVal) tags.push({ key: "area", label: `Area: ${state.areaVal}` });
     if (state.categoryVal) tags.push({ key: "category", label: state.categoryVal });
     if (state.selectedCards.has(FLAG_MEAL)) tags.push({ key: "meal", label: "Meal Pass" });
@@ -429,6 +562,14 @@
         ? `<p class="merchant-name">${escapeHtml(merchantName)}</p>`
         : "";
 
+      let distBadge = "";
+      if (state.activePinDistMap && state.activePinDistMap.has(pincode)) {
+        const km = state.activePinDistMap.get(pincode);
+        if (state.userLoc || pincode !== state.pincodeVal) {
+          distBadge = `<span class="pill pill-dist" title="Approximate pincode distance">${escapeHtml(formatDistLabel(km))}</span>`;
+        }
+      }
+
       cardsHtml.push(`
         <article class="outlet-card">
           <div class="card-top">
@@ -437,6 +578,7 @@
               ${merchantRow}
             </div>
             <div class="card-right-badges">
+              ${distBadge}
               <span class="pill ${isQr ? "pill-qr-yes" : "pill-qr-no"}">${isQr ? "QR Yes" : "QR No"}</span>
             </div>
           </div>
@@ -533,6 +675,9 @@
 
   function resetAllFilters() {
     state.q = "";
+    state.userLoc = null;
+    state.nearMeRadiusKm = 5;
+    state.nearbyPins = false;
     state.stateVal = "";
     state.cityVal = "";
     state.pincodeVal = "";
@@ -545,6 +690,7 @@
     state.page = 1;
     els.searchInput.value = "";
     els.sortSelect.value = "pincode";
+    els.radiusSelect.value = "5";
     computeAndRender();
   }
 
@@ -597,6 +743,12 @@
     if (params.has("state")) state.stateVal = params.get("state") || "";
     if (params.has("city")) state.cityVal = params.get("city") || "";
     if (params.has("pin")) state.pincodeVal = params.get("pin") || "";
+    if (params.get("nearby") === "1" && state.pincodeVal) state.nearbyPins = true;
+    const rad = Number(params.get("rad"));
+    if (rad === 3 || rad === 5 || rad === 10 || rad === 25) {
+      state.nearMeRadiusKm = rad;
+      els.radiusSelect.value = String(rad);
+    }
     if (params.has("area")) state.areaVal = params.get("area") || "";
     if (params.has("cat")) state.categoryVal = params.get("cat") || "";
     if (params.has("cards")) {
@@ -609,7 +761,7 @@
     if (params.get("match") === "all") state.cardMatchMode = "all";
     if (params.get("qr") === "1") state.qrOnly = true;
     const sortVal = params.get("sort");
-    if (sortVal === "outlet_name" || sortVal === "city" || sortVal === "pincode") {
+    if (sortVal === "outlet_name" || sortVal === "city" || sortVal === "pincode" || (sortVal === "distance" && state.nearbyPins)) {
       state.sortBy = sortVal;
       els.sortSelect.value = sortVal;
     }
@@ -640,6 +792,10 @@
     if (state.stateVal) params.set("state", state.stateVal);
     if (state.cityVal) params.set("city", state.cityVal);
     if (state.pincodeVal) params.set("pin", state.pincodeVal);
+    if (!state.userLoc && state.nearbyPins && state.pincodeVal) {
+      params.set("nearby", "1");
+      if (state.nearMeRadiusKm !== 5) params.set("rad", String(state.nearMeRadiusKm));
+    }
     if (state.areaVal) params.set("area", state.areaVal);
     if (state.categoryVal) params.set("cat", state.categoryVal);
     if (state.selectedCards.size > 0) {
@@ -651,7 +807,9 @@
     }
     if (state.cardMatchMode === "all") params.set("match", "all");
     if (state.qrOnly) params.set("qr", "1");
-    if (state.sortBy !== "pincode") params.set("sort", state.sortBy);
+    if (state.sortBy !== "pincode" && (state.sortBy !== "distance" || (!state.userLoc && state.nearbyPins))) {
+      params.set("sort", state.sortBy);
+    }
     if (state.pageSize !== 24) params.set("ps", String(state.pageSize));
     if (state.page > 1) params.set("page", String(state.page));
     if (state.onlineQ.trim()) params.set("oq", state.onlineQ.trim());
@@ -785,6 +943,7 @@
       state.stateVal = els.stateSelect.value;
       state.cityVal = "";
       state.pincodeVal = "";
+      state.nearbyPins = false;
       state.areaVal = "";
       state.page = 1;
       computeAndRender();
@@ -792,12 +951,14 @@
     els.citySelect.addEventListener("change", () => {
       state.cityVal = els.citySelect.value;
       state.pincodeVal = "";
+      state.nearbyPins = false;
       state.areaVal = "";
       state.page = 1;
       computeAndRender();
     });
     els.pincodeSelect.addEventListener("change", () => {
       state.pincodeVal = els.pincodeSelect.value;
+      if (!state.pincodeVal) state.nearbyPins = false;
       state.areaVal = "";
       state.page = 1;
       computeAndRender();
@@ -809,6 +970,127 @@
     });
     els.categorySelect.addEventListener("change", () => {
       state.categoryVal = els.categorySelect.value;
+      state.page = 1;
+      computeAndRender();
+    });
+
+    // Near Me GPS & Nearby Pincodes controls
+    const getGpsPosition = () => new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: false,
+        timeout: 10000,
+        maximumAge: 300000,
+      });
+    });
+
+    els.nearMeBtn.addEventListener("click", async () => {
+      if (state.userLoc) {
+        state.userLoc = null;
+        if (state.sortBy === "distance") {
+          state.sortBy = "pincode";
+          els.sortSelect.value = "pincode";
+        }
+        state.page = 1;
+        computeAndRender();
+        return;
+      }
+
+      if (!("geolocation" in navigator)) {
+        showToast("Location is not supported by this browser");
+        return;
+      }
+
+      els.nearMeBtn.disabled = true;
+      els.nearMeLabel.textContent = "Locating…";
+      try {
+        const [coordsData, pos] = await Promise.all([ensurePincodeCoords(), getGpsPosition()]);
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const pins = coordsData?.pins || {};
+
+        let minDist = Infinity;
+        for (const pt of Object.values(pins)) {
+          const d = haversineKm(lat, lng, pt[0], pt[1]);
+          if (d < minDist) minDist = d;
+        }
+        if (minDist > 100) {
+          showToast("No outlets found near your current location");
+          return;
+        }
+
+        // Pick smallest radius (5 -> 10 -> 25 km) containing at least one directory pincode
+        let chosenRadius = 25;
+        for (const r of [5, 10, 25]) {
+          let hit = false;
+          for (const pt of Object.values(pins)) {
+            if (haversineKm(lat, lng, pt[0], pt[1]) <= r) {
+              hit = true;
+              break;
+            }
+          }
+          if (hit) {
+            chosenRadius = r;
+            break;
+          }
+        }
+
+        state.userLoc = { lat, lng };
+        state.nearMeRadiusKm = chosenRadius;
+        state.nearbyPins = false;
+        state.stateVal = "";
+        state.cityVal = "";
+        state.pincodeVal = "";
+        state.areaVal = "";
+        state.sortBy = "distance";
+        state.page = 1;
+        els.radiusSelect.value = String(chosenRadius);
+        els.sortSelect.value = "distance";
+        computeAndRender();
+        showToast(`Showing outlets within ${chosenRadius} km`);
+      } catch (err) {
+        if (err && err.code === 1) {
+          showToast("Location permission denied — pick City or Pincode instead");
+        } else if (err && err.code === 3) {
+          showToast("Location request timed out — try again");
+        } else {
+          showToast("Could not load nearby locations");
+        }
+      } finally {
+        els.nearMeBtn.disabled = false;
+        syncChipStyles();
+      }
+    });
+
+    els.radiusSelect.addEventListener("change", () => {
+      state.nearMeRadiusKm = Number(els.radiusSelect.value) || 5;
+      state.page = 1;
+      computeAndRender();
+    });
+
+    els.chipNearbyPins.addEventListener("click", async () => {
+      if (!state.pincodeVal || state.userLoc) return;
+      const turningOn = !state.nearbyPins;
+      if (turningOn) {
+        els.chipNearbyPins.disabled = true;
+        try {
+          await ensurePincodeCoords();
+        } catch (_) {
+          // Prefix fallback handles offline/failed pincodes.json
+        } finally {
+          els.chipNearbyPins.disabled = false;
+        }
+        state.nearbyPins = true;
+        if (state.pincodeCoords?.pins?.[state.pincodeVal]) {
+          state.sortBy = "distance";
+          els.sortSelect.value = "distance";
+        }
+      } else {
+        state.nearbyPins = false;
+        if (state.sortBy === "distance") {
+          state.sortBy = "pincode";
+          els.sortSelect.value = "pincode";
+        }
+      }
       state.page = 1;
       computeAndRender();
     });
@@ -848,9 +1130,18 @@
       if (!btn) return;
       const key = btn.dataset.clear;
       if (key === "q") { state.q = ""; els.searchInput.value = ""; }
-      else if (key === "state") { state.stateVal = ""; state.cityVal = ""; state.pincodeVal = ""; state.areaVal = ""; }
-      else if (key === "city") { state.cityVal = ""; state.pincodeVal = ""; state.areaVal = ""; }
-      else if (key === "pincode") { state.pincodeVal = ""; state.areaVal = ""; }
+      else if (key === "nearme") {
+        state.userLoc = null;
+        if (state.sortBy === "distance") { state.sortBy = "pincode"; els.sortSelect.value = "pincode"; }
+      }
+      else if (key === "state") { state.stateVal = ""; state.cityVal = ""; state.pincodeVal = ""; state.nearbyPins = false; state.areaVal = ""; }
+      else if (key === "city") { state.cityVal = ""; state.pincodeVal = ""; state.nearbyPins = false; state.areaVal = ""; }
+      else if (key === "pincode") {
+        state.pincodeVal = "";
+        state.nearbyPins = false;
+        state.areaVal = "";
+        if (state.sortBy === "distance" && !state.userLoc) { state.sortBy = "pincode"; els.sortSelect.value = "pincode"; }
+      }
       else if (key === "area") { state.areaVal = ""; }
       else if (key === "category") { state.categoryVal = ""; }
       else if (key === "meal") { state.selectedCards.delete(FLAG_MEAL); }
@@ -943,6 +1234,7 @@
         <div class="meta-kv"><span>Physical Outlets</span><strong>${(d.total_outlets || 0).toLocaleString()}</strong></div>
         <div class="meta-kv"><span>Online Brands</span><strong>${(o.total || 0).toLocaleString()}</strong></div>
         <div class="meta-kv"><span>States / Cities</span><strong>${(d.states?.length || 0)} / ${(d.cities?.length || 0).toLocaleString()}</strong></div>
+        <div class="meta-kv"><span>Pincode Coordinates</span><strong>GeoNames (CC BY 4.0)</strong></div>
       `;
       if (typeof els.infoDialog.showModal === "function") els.infoDialog.showModal();
       else els.infoDialog.setAttribute("open", "");
@@ -988,6 +1280,9 @@
       buildSearchIndex(dirData);
       populateOnlineCategories();
       if (state.onlineCat) els.onlineCategorySelect.value = state.onlineCat;
+      if (state.nearbyPins && state.pincodeVal) {
+        await ensurePincodeCoords().catch(() => undefined);
+      }
       computeAndRender();
       if (state.activeTab === "online") switchTab("online");
       else renderOnlineMerchants();
