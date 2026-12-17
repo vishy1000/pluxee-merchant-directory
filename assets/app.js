@@ -66,8 +66,7 @@
       "onlineCountText", "onlineGrid", "onlineEmpty",
       "shareFiltersBtn", "footerTabOutlets", "footerTabOnline",
       "footerShareBtn", "footerInfoBtn", "footerTopBtn",
-      "footerDatasetBadge", "visitorCounterWrap",
-      "busuanzi_value_site_pv", "busuanzi_value_site_uv",
+      "footerDatasetBadge",
       "scrollTopBtn", "toastBanner",
     ].forEach((id) => {
       els[id] = $(id);
@@ -715,43 +714,6 @@
     if (scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function initVisitorCounter() {
-    const host = window.location.hostname;
-    const isLocal = window.location.protocol === "file:" || host === "localhost" || host === "127.0.0.1" || host === "";
-    if (isLocal || !els.visitorCounterWrap || !els.busuanzi_value_site_pv) return;
-
-    const revealIfPopulated = () => {
-      const pv = (els.busuanzi_value_site_pv.textContent || "").trim();
-      const uv = (els.busuanzi_value_site_uv?.textContent || "").trim();
-      if (pv) {
-        const uvWrap = document.getElementById("busuanzi_container_site_uv");
-        const sep = els.visitorCounterWrap.querySelector(".stat-sep");
-        if (uvWrap) uvWrap.classList.toggle("hidden", !uv);
-        if (sep) sep.classList.toggle("hidden", !uv);
-        els.visitorCounterWrap.classList.remove("hidden");
-        return true;
-      }
-      return false;
-    };
-
-    const observer = new MutationObserver(() => {
-      if (revealIfPopulated()) observer.disconnect();
-    });
-    observer.observe(els.busuanzi_value_site_pv, { childList: true, characterData: true, subtree: true });
-    if (els.busuanzi_value_site_uv) {
-      observer.observe(els.busuanzi_value_site_uv, { childList: true, characterData: true, subtree: true });
-    }
-
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = "https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js";
-    script.onerror = () => observer.disconnect();
-    setTimeout(() => {
-      if (!revealIfPopulated()) observer.disconnect();
-    }, 6000);
-    document.body.appendChild(script);
-  }
-
   function registerServiceWorker() {
     if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
       navigator.serviceWorker.register("./sw.js").catch(() => undefined);
@@ -1003,7 +965,6 @@
     readUrlParams();
     bindEvents();
     registerServiceWorker();
-    initVisitorCounter();
     renderLoadingSkeletons();
 
     try {

@@ -1089,15 +1089,13 @@ a {
   opacity: 0.9;
 }
 
-.footer-actions,
-.footer-links {
+.footer-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.footer-link-btn,
-.footer-link {
+.footer-link-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1113,8 +1111,7 @@ a {
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
-.footer-link-btn:hover,
-.footer-link:hover {
+.footer-link-btn:hover {
   border-color: var(--primary);
   color: var(--primary);
   background: var(--surface-hover);
@@ -1185,14 +1182,9 @@ a {
   margin: 0;
 }
 
-.footer-made-by a {
-  color: var(--primary);
+.footer-made-by strong {
+  color: var(--text);
   font-weight: 700;
-  text-decoration: none;
-}
-
-.footer-made-by a:hover {
-  text-decoration: underline;
 }
 
 .heart {
@@ -1409,8 +1401,7 @@ a {
     padding: 6px 12px;
     font-size: 0.79rem;
   }
-  .footer-link-btn,
-  .footer-link {
+  .footer-link-btn {
     min-height: 42px;
     padding: 8px 12px;
     font-size: 0.82rem;
