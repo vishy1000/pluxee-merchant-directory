@@ -745,7 +745,7 @@
     if (params.has("pin")) state.pincodeVal = params.get("pin") || "";
     if (params.get("nearby") === "1" && state.pincodeVal) state.nearbyPins = true;
     const rad = Number(params.get("rad"));
-    if (rad === 3 || rad === 5 || rad === 10 || rad === 25) {
+    if (rad === 1 || rad === 3 || rad === 5 || rad === 10) {
       state.nearMeRadiusKm = rad;
       els.radiusSelect.value = String(rad);
     }
@@ -1013,26 +1013,13 @@
           const d = haversineKm(lat, lng, pt[0], pt[1]);
           if (d < minDist) minDist = d;
         }
-        if (minDist > 100) {
-          showToast("No outlets found near your current location");
+        if (minDist > 10) {
+          showToast("No outlets found within 10 km of your location");
           return;
         }
 
-        // Pick smallest radius (5 -> 10 -> 25 km) containing at least one directory pincode
-        let chosenRadius = 25;
-        for (const r of [5, 10, 25]) {
-          let hit = false;
-          for (const pt of Object.values(pins)) {
-            if (haversineKm(lat, lng, pt[0], pt[1]) <= r) {
-              hit = true;
-              break;
-            }
-          }
-          if (hit) {
-            chosenRadius = r;
-            break;
-          }
-        }
+        // Default to 5 km when an outlet pincode is within 5 km, otherwise expand to 10 km
+        const chosenRadius = minDist <= 5 ? 5 : 10;
 
         state.userLoc = { lat, lng };
         state.nearMeRadiusKm = chosenRadius;
