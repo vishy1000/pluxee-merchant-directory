@@ -1266,7 +1266,6 @@
         <div class="meta-kv"><span>Physical Outlets</span><strong>${(d.total_outlets || 0).toLocaleString()}</strong></div>
         <div class="meta-kv"><span>Online Brands</span><strong>${(o.total || 0).toLocaleString()}</strong></div>
         <div class="meta-kv"><span>States / Cities</span><strong>${(d.states?.length || 0)} / ${(d.cities?.length || 0).toLocaleString()}</strong></div>
-        <div class="meta-kv"><span>Pincode Coordinates</span><strong>GeoNames (CC BY 4.0) &amp; India Post</strong></div>
       `;
       if (typeof els.infoDialog.showModal === "function") els.infoDialog.showModal();
       else els.infoDialog.setAttribute("open", "");
