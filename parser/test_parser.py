@@ -133,9 +133,52 @@ class ExcelToJsonParserTests(unittest.TestCase):
         stats = build_pincode_coords(dir_path, geo_path, out_path)
         self.assertEqual(stats, {"total_dir_pins": 2, "exact": 1, "prefix_fallback": 1, "unresolved": 0})
         coords = json.loads(out_path.read_text(encoding="utf-8"))
-        self.assertEqual(coords["attribution"], "GeoNames (CC BY 4.0)")
+        self.assertEqual(coords["attribution"], "GeoNames (CC BY 4.0) & India Post")
         self.assertEqual(coords["pins"]["110001"], [28.6315, 77.217])
         self.assertEqual(coords["pins"]["110002"], [28.6315, 77.217])
+
+    def test_cross_validation_rejects_shared_fallbacks_and_outliers(self) -> None:
+        dir_path = Path(self.tmp.name) / "dir_cv.json"
+        geo_path = Path(self.tmp.name) / "IN_cv.txt"
+        ip_path = Path(self.tmp.name) / "ip_cv.csv"
+        out_path = Path(self.tmp.name) / "pins_cv.json"
+
+        dir_path.write_text(
+            json.dumps({
+                "rows": [
+                    ["A", "B", "", "", "", 0, "600091", 0, 0, 1],
+                    ["C", "D", "", "", "", 0, "600097", 0, 0, 1],
+                ]
+            }),
+            encoding="utf-8",
+        )
+        # 600091 has accurate acc=4 in GeoNames; 600097 has acc=1 bad fallback 14 km west
+        # Plus extra 6000xx points so p4_med anchors to South Chennai (~12.95, 80.22)
+        geo_path.write_text(
+            "\n".join([
+                "IN\t600091\tMadipakkam\tTN\t25\tChennai\t\t\t\t12.9623\t80.1986\t4",
+                "IN\t600096\tPerungudi\tTN\t25\tChennai\t\t\t\t12.9609\t80.2409\t4",
+                "IN\t600042\tVelachery\tTN\t25\tChennai\t\t\t\t12.9826\t80.2216\t4",
+                "IN\t600097\tKarapakkam\tTN\t25\tChennai\t\t\t\t12.9370\t80.1105\t1",
+            ]),
+            encoding="utf-8",
+        )
+        # India Post has 600097 accurate, but 600091 has a bad DMS typo 95 km south
+        ip_path.write_text(
+            "\n".join([
+                "Pincode,Latitude,Longitude",
+                "600091,12.1073,80.2691",
+                "600096,12.9677,80.2449",
+                "600097,12.9354,80.2396",
+                "600100,12.9377,80.2153",
+            ]),
+            encoding="utf-8",
+        )
+
+        build_pincode_coords(dir_path, geo_path, out_path, ip_path)
+        pins = json.loads(out_path.read_text(encoding="utf-8"))["pins"]
+        self.assertEqual(pins["600091"], [12.9623, 80.1986])
+        self.assertEqual(pins["600097"], [12.9354, 80.2396])
 
 
 if __name__ == "__main__":
