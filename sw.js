@@ -1,4 +1,4 @@
-const CACHE_NAME = "pluxee-dir-v9";
+const CACHE_NAME = "pluxee-dir-v10";
 const APP_SHELL = [
   "./",
   "./index.html",

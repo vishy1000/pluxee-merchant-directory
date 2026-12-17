@@ -1450,7 +1450,8 @@ a {
     align-items: flex-start;
     gap: 2px;
   }
-  .hide-mobile {
+  .hide-mobile,
+  .pill-dist {
     display: none;
   }
   .header-actions {

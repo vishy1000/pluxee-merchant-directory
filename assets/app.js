@@ -1279,8 +1279,9 @@
     });
     els.compactToggleBtn.addEventListener("click", () => {
       state.compactView = !state.compactView;
+      const key = isMobileViewport() ? "pluxee_compact_mobile" : "pluxee_compact_desktop";
       try {
-        localStorage.setItem("pluxee_compact", state.compactView ? "1" : "0");
+        localStorage.setItem(key, state.compactView ? "1" : "0");
       } catch (_) {
         // Ignore storage errors in private mode
       }
@@ -1425,19 +1426,42 @@
     });
   }
 
+  function isMobileViewport() {
+    return Boolean(window.matchMedia && window.matchMedia("(max-width: 640px)").matches);
+  }
+
+  function resolveCompactView() {
+    const mobile = isMobileViewport();
+    const key = mobile ? "pluxee_compact_mobile" : "pluxee_compact_desktop";
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch (_) {
+      // Ignore storage errors in private mode
+    }
+    return mobile;
+  }
+
   async function boot() {
     initDomRefs();
     initTheme();
-    try {
-      state.compactView = localStorage.getItem("pluxee_compact") === "1";
-    } catch (_) {
-      state.compactView = false;
-    }
-    if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
+    state.compactView = resolveCompactView();
+    if (isMobileViewport()) {
       setFiltersExpanded(false);
     }
     readUrlParams();
     bindEvents();
+    syncChipStyles();
+    if (window.matchMedia) {
+      const mobileMql = window.matchMedia("(max-width: 640px)");
+      const onViewportChange = () => {
+        state.compactView = resolveCompactView();
+        syncChipStyles();
+      };
+      if (typeof mobileMql.addEventListener === "function") mobileMql.addEventListener("change", onViewportChange);
+      else if (typeof mobileMql.addListener === "function") mobileMql.addListener(onViewportChange);
+    }
     registerServiceWorker();
     renderLoadingSkeletons();
 
