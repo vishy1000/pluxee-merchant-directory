@@ -154,6 +154,9 @@
                 <button type="button" class="filter-chip" id="chipQr">
                   QR / BQR Only <span class="chip-count" id="cntQr">0</span>
                 </button>
+                <button type="button" class="filter-chip active" id="chipGroupOutlets" aria-pressed="true" title="Group multiple counters at the same merchant and pincode">
+                  Group Counters
+                </button>
               </div>
 
               <div class="toolbar-right">
@@ -201,9 +204,15 @@
           <span id="queryTimeBadge" class="timing-pill hidden">0 ms</span>
         </div>
         <div class="status-right">
+          <button id="compactToggleBtn" type="button" class="density-btn" aria-pressed="false" title="Toggle compact list view">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path>
+            </svg>
+            <span class="hide-xs">Compact</span>
+          </button>
           <label class="page-size-label">
             <span>Show</span>
-            <select id="pageSizeSelect" class="compact-select" aria-label="Results per page">
+            <select id="pageSizeSelect" class="compact-select" aria-label="Results batch size">
               <option value="24" selected>24</option>
               <option value="48">48</option>
               <option value="96">96</option>
@@ -219,10 +228,11 @@
         <button id="emptyResetBtn" type="button" class="primary-btn">Clear Filters</button>
       </div>
 
-      <nav id="paginationBar" class="pagination-bar" aria-label="Pagination">
-        <button id="prevPageBtn" type="button" class="page-btn" aria-label="Previous page" disabled>&larr; Prev</button>
-        <span id="pageIndicator" class="page-indicator">Page 1 of 1</span>
-        <button id="nextPageBtn" type="button" class="page-btn" aria-label="Next page" disabled>Next &rarr;</button>
+      <nav id="loadMoreBar" class="load-more-bar" aria-label="Load more results">
+        <span id="loadMoreStatus" class="load-more-status">Showing 0 of 0</span>
+        <button id="loadMoreBtn" type="button" class="primary-btn load-more-btn hidden">
+          Show 24 more
+        </button>
       </nav>
     </section>
 

@@ -17,7 +17,10 @@
     activePinDistMap: null,
     nearbyPrefixFallback: "",
     searchStrings: [],
+    groupKeys: [],
     matchingIndices: [],
+    groupedMatches: [],
+    expandedGroups: new Set(),
     activeTab: "outlets",
     filtersExpanded: true,
     q: "",
@@ -29,9 +32,11 @@
     selectedCards: new Set(),
     cardMatchMode: "any",
     qrOnly: false,
+    groupSimilar: true,
+    compactView: false,
     sortBy: "pincode",
-    page: 1,
     pageSize: 24,
+    visibleCount: 24,
     onlineQ: "",
     onlineCat: "",
     onlineRestoOnly: false,
@@ -65,11 +70,11 @@
       "nearMeBtn", "nearMeLabel", "radiusWrap", "radiusSelect", "chipNearbyPins",
       "stateSelect", "citySelect", "pincodeSelect", "areaSelect", "categorySelect",
       "chipMeal", "chipResto", "chipDining", "cntMeal", "cntResto", "cntDining",
-      "chipMatchMode", "matchModeLabel", "chipQr", "cntQr",
+      "chipMatchMode", "matchModeLabel", "chipQr", "cntQr", "chipGroupOutlets",
       "sortSelect", "sortDistanceOpt", "resetFiltersBtn", "activeTagsRow",
-      "resultCountText", "queryTimeBadge", "pageSizeSelect",
+      "resultCountText", "queryTimeBadge", "compactToggleBtn", "pageSizeSelect",
       "outletsGrid", "outletsEmpty", "emptyResetBtn",
-      "paginationBar", "prevPageBtn", "nextPageBtn", "pageIndicator",
+      "loadMoreBar", "loadMoreStatus", "loadMoreBtn",
       "onlineSearchInput", "clearOnlineSearchBtn", "onlineCategorySelect", "chipOnlineResto",
       "onlineCountText", "onlineGrid", "onlineEmpty",
       "shareFiltersBtn", "footerTabOutlets", "footerTabOnline",
@@ -123,15 +128,32 @@
     els.outletsGrid.innerHTML = html;
   }
 
+  function computeGroupKey(r) {
+    const out = (r[0] || "").trim().toLowerCase();
+    const mer = (r[1] || "").trim().toLowerCase();
+    const pin = (r[6] || "").trim();
+    const norm = out
+      .replace(/\b(\d+(?:st|nd|rd|th)?\s*(?:flr|floor)|gf|ugf|ff|sf|tf|counter\s*\w*|kiosk\s*\w*|pos\s*\w*|booth\s*\w*|machine\s*\w*|unit\s*\w*)\b/g, " ")
+      .replace(/\b[a-z]{0,4}\d+[a-z0-9-]*\b/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    const words = norm ? norm.split(/\s+/) : [];
+    const brand = words.length > 0 ? words.slice(0, 2).join(" ") : mer;
+    return `${mer}|${brand}|${pin}`;
+  }
+
   function buildSearchIndex(dir) {
     const { rows, cities } = dir;
     const blobs = new Array(rows.length);
+    const keys = new Array(rows.length);
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const city = r[5] >= 0 ? cities[r[5]] : "";
       blobs[i] = `${r[0]} ${r[1]} ${r[2]} ${r[4]} ${city} ${r[6]}`.toLowerCase();
+      keys[i] = computeGroupKey(r);
     }
     state.searchStrings = blobs;
+    state.groupKeys = keys;
   }
 
   function haversineKm(lat1, lon1, lat2, lon2) {
@@ -385,6 +407,32 @@
 
     state.matchingIndices = matches;
 
+    // Group multiple counters at the same merchant + brand + pincode when enabled
+    if (state.groupSimilar) {
+      const groupMap = new Map();
+      for (let m = 0; m < matches.length; m++) {
+        const idx = matches[m];
+        const key = state.groupKeys[idx];
+        let grp = groupMap.get(key);
+        if (!grp) {
+          grp = { key, primaryIdx: idx, indices: [idx], mergedFlags: rows[idx][9] };
+          groupMap.set(key, grp);
+        } else {
+          grp.indices.push(idx);
+          grp.mergedFlags |= rows[idx][9];
+        }
+      }
+      state.groupedMatches = Array.from(groupMap.values());
+    } else {
+      state.groupedMatches = matches.map((idx) => ({
+        key: `row:${idx}`,
+        primaryIdx: idx,
+        indices: [idx],
+        mergedFlags: rows[idx][9],
+      }));
+    }
+    state.visibleCount = state.pageSize;
+
     // Build sorted dropdown option lists
     const stateOpts = [];
     for (let i = 0; i < states.length; i++) {
@@ -480,6 +528,11 @@
     els.matchModeLabel.textContent = state.cardMatchMode.toUpperCase();
     els.chipQr.classList.toggle("active", state.qrOnly);
     els.chipQr.setAttribute("aria-pressed", String(state.qrOnly));
+    els.chipGroupOutlets.classList.toggle("active", state.groupSimilar);
+    els.chipGroupOutlets.setAttribute("aria-pressed", String(state.groupSimilar));
+    els.compactToggleBtn.classList.toggle("active", state.compactView);
+    els.compactToggleBtn.setAttribute("aria-pressed", String(state.compactView));
+    els.outletsGrid.classList.toggle("compact", state.compactView);
     els.clearSearchBtn.classList.toggle("hidden", state.q.length === 0);
 
     const isNearMe = Boolean(state.userLoc);
@@ -542,105 +595,189 @@
     }
   }
 
-  function renderResultsPage() {
-    const total = state.matchingIndices.length;
-    const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
-    if (state.page > totalPages) state.page = totalPages;
-    if (state.page < 1) state.page = 1;
-
-    const outletWord = total === 1 ? "outlet" : "outlets";
-    els.resultCountText.innerHTML = `${total.toLocaleString()} ${outletWord}<span class="hide-mobile"> &bull; Page ${state.page.toLocaleString()} / ${totalPages.toLocaleString()}</span>`;
-    els.pageIndicator.textContent = `Page ${state.page.toLocaleString()} of ${totalPages.toLocaleString()}`;
-    els.prevPageBtn.disabled = state.page <= 1;
-    els.nextPageBtn.disabled = state.page >= totalPages;
-
-    if (total === 0) {
-      els.outletsGrid.innerHTML = "";
-      els.outletsEmpty.classList.remove("hidden");
-      return;
-    }
-    els.outletsEmpty.classList.add("hidden");
-
-    const start = (state.page - 1) * state.pageSize;
-    const end = Math.min(total, start + state.pageSize);
-    const { rows, states, cities, categories } = state.dir;
-
-    const cardsHtml = [];
-    for (let k = start; k < end; k++) {
-      const idx = state.matchingIndices[k];
+  function buildSublistHtml(grp) {
+    const { rows, states, cities } = state.dir;
+    const items = grp.indices.map((idx) => {
       const r = rows[idx];
       const outletName = r[0];
-      const merchantName = r[1];
-      const addr1 = r[2];
-      const addr2 = r[3];
+      const fullAddress = [r[2], r[3]].filter(Boolean).join(", ");
       const area = r[4];
       const city = r[5] >= 0 ? cities[r[5]] : "";
       const pincode = r[6];
       const stateName = r[7] >= 0 ? states[r[7]] : "";
-      const category = r[8] >= 0 ? categories[r[8]] : "";
-      const flags = r[9];
-
-      const fullAddress = [addr1, addr2].filter(Boolean).join(", ");
-      const locLine = [area, city, pincode, stateName].filter(Boolean).join(" \u2022 ");
+      const isQr = (r[9] & FLAG_QR) !== 0;
+      const addrLine = [fullAddress, area].filter(Boolean).join(" \u2022 ");
       const copyPayload = [outletName, fullAddress, area, city, pincode, stateName].filter(Boolean).join(", ");
       const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(copyPayload)}`;
+      return `
+        <div class="group-subitem">
+          <div class="group-subitem-head">
+            <span class="group-subitem-title">${escapeHtml(outletName)}</span>
+            <span class="pill ${isQr ? "pill-qr-yes" : "pill-qr-no"}">${isQr ? "QR Yes" : "QR No"}</span>
+          </div>
+          ${addrLine ? `<p class="group-subitem-addr">${escapeHtml(addrLine)}</p>` : ""}
+          <div class="group-subitem-actions">
+            <div class="group-subitem-btns">
+              <a class="card-action-btn card-action-maps mini-action-btn" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Maps</a>
+              <button type="button" class="card-action-btn mini-action-btn" data-copy="${escapeHtml(copyPayload)}">Copy</button>
+            </div>
+          </div>
+        </div>
+      `;
+    });
+    return `<div class="group-sublist">${items.join("")}</div>`;
+  }
 
-      const isQr = (flags & FLAG_QR) !== 0;
-      const pills = [];
-      if (category) pills.push(`<span class="pill pill-cat">${escapeHtml(category)}</span>`);
-      if (flags & FLAG_MEAL) pills.push('<span class="pill pill-meal">Meal Pass</span>');
-      if (flags & FLAG_RESTO) pills.push('<span class="pill pill-resto">Resto Card</span>');
-      if (flags & FLAG_DINING) pills.push('<span class="pill pill-dining">Dining Card</span>');
+  function renderCardHtml(grp, groupIdx) {
+    const { rows, states, cities, categories } = state.dir;
+    const r = rows[grp.primaryIdx];
+    const outletName = r[0];
+    const merchantName = r[1];
+    const addr1 = r[2];
+    const addr2 = r[3];
+    const area = r[4];
+    const city = r[5] >= 0 ? cities[r[5]] : "";
+    const pincode = r[6];
+    const stateName = r[7] >= 0 ? states[r[7]] : "";
+    const category = r[8] >= 0 ? categories[r[8]] : "";
+    const flags = grp.mergedFlags;
 
-      const merchantRow = merchantName && merchantName !== outletName
-        ? `<p class="merchant-name">${escapeHtml(merchantName)}</p>`
-        : "";
+    const fullAddress = [addr1, addr2].filter(Boolean).join(", ");
+    const locLine = [area, city, pincode, stateName].filter(Boolean).join(" \u2022 ");
+    const copyPayload = [outletName, fullAddress, area, city, pincode, stateName].filter(Boolean).join(", ");
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(copyPayload)}`;
 
-      let distBadge = "";
-      if (state.activePinDistMap && state.activePinDistMap.has(pincode)) {
-        const km = state.activePinDistMap.get(pincode);
-        if (state.userLoc || pincode !== state.pincodeVal) {
-          distBadge = `<span class="pill pill-dist" title="Approximate pincode distance">${escapeHtml(formatDistLabel(km))}</span>`;
-        }
+    const isQr = (flags & FLAG_QR) !== 0;
+    const pills = [];
+    if (category) pills.push(`<span class="pill pill-cat">${escapeHtml(category)}</span>`);
+    if (flags & FLAG_MEAL) pills.push('<span class="pill pill-meal">Meal Pass</span>');
+    if (flags & FLAG_RESTO) pills.push('<span class="pill pill-resto">Resto Card</span>');
+    if (flags & FLAG_DINING) pills.push('<span class="pill pill-dining">Dining Card</span>');
+
+    const merchantRow = merchantName && merchantName !== outletName
+      ? `<p class="merchant-name">${escapeHtml(merchantName)}</p>`
+      : "";
+
+    let distBadge = "";
+    if (state.activePinDistMap && state.activePinDistMap.has(pincode)) {
+      const km = state.activePinDistMap.get(pincode);
+      if (state.userLoc || pincode !== state.pincodeVal) {
+        distBadge = `<span class="pill pill-dist" title="Approximate pincode distance">${escapeHtml(formatDistLabel(km))}</span>`;
       }
+    }
 
-      cardsHtml.push(`
-        <article class="outlet-card">
-          <div class="card-top">
-            <div class="card-titles">
-              <h3 class="outlet-name">${escapeHtml(outletName)}</h3>
-              ${merchantRow}
-            </div>
-            <div class="card-right-badges">
-              ${distBadge}
-              <span class="pill ${isQr ? "pill-qr-yes" : "pill-qr-no"}">${isQr ? "QR Yes" : "QR No"}</span>
-            </div>
+    const count = grp.indices.length;
+    const isExpanded = count > 1 && state.expandedGroups.has(grp.key);
+    const groupPill = count > 1
+      ? `<button type="button" class="group-toggle-pill" data-group-idx="${groupIdx}" aria-expanded="${String(isExpanded)}">${count} counters ${isExpanded ? "&#9652;" : "&#9662;"}</button>`
+      : "";
+
+    return `
+      <article class="outlet-card">
+        <div class="card-top">
+          <div class="card-titles">
+            <h3 class="outlet-name">${escapeHtml(outletName)}</h3>
+            ${merchantRow}
           </div>
-          ${fullAddress ? `<p class="card-address">${escapeHtml(fullAddress)}</p>` : ""}
-          <p class="card-location">${escapeHtml(locLine)}</p>
-          <div class="pill-row">${pills.join("")}</div>
-          <div class="card-actions">
-            <a
-              class="card-action-btn card-action-maps"
-              href="${escapeHtml(mapsUrl)}"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open ${escapeHtml(outletName)} in Google Maps"
-              title="Search address on Google Maps"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path>
-                <circle cx="12" cy="10" r="3"></circle>
-              </svg>
-              <span>Maps</span>
-            </a>
-            <button type="button" class="card-action-btn" data-copy="${escapeHtml(copyPayload)}" title="Copy address">Copy</button>
+          <div class="card-right-badges">
+            ${distBadge}
+            ${groupPill}
+            <span class="pill ${isQr ? "pill-qr-yes" : "pill-qr-no"}">${isQr ? "QR Yes" : "QR No"}</span>
           </div>
-        </article>
-      `);
+        </div>
+        ${fullAddress ? `<p class="card-address">${escapeHtml(fullAddress)}</p>` : ""}
+        <p class="card-location">${escapeHtml(locLine)}</p>
+        <div class="pill-row">${pills.join("")}</div>
+        ${isExpanded ? buildSublistHtml(grp) : ""}
+        <div class="card-actions">
+          <a
+            class="card-action-btn card-action-maps"
+            href="${escapeHtml(mapsUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open ${escapeHtml(outletName)} in Google Maps"
+            title="Search address on Google Maps"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path>
+              <circle cx="12" cy="10" r="3"></circle>
+            </svg>
+            <span>Maps</span>
+          </a>
+          <button type="button" class="card-action-btn" data-copy="${escapeHtml(copyPayload)}" title="Copy address">Copy</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function updateLoadMoreControls() {
+    const totalCards = state.groupedMatches.length;
+    const totalOutlets = state.matchingIndices.length;
+    const shown = Math.min(state.visibleCount, totalCards);
+    const remaining = Math.max(0, totalCards - shown);
+
+    if (totalCards < totalOutlets) {
+      els.resultCountText.innerHTML = `${totalCards.toLocaleString()} places<span class="hide-mobile"> (${totalOutlets.toLocaleString()} outlets)</span>`;
+    } else {
+      const outletWord = totalOutlets === 1 ? "outlet" : "outlets";
+      els.resultCountText.textContent = `${totalOutlets.toLocaleString()} ${outletWord}`;
+    }
+
+    if (totalCards === 0) {
+      els.loadMoreBar.classList.add("hidden");
+      return;
+    }
+    els.loadMoreBar.classList.remove("hidden");
+
+    const unitLabel = totalCards < totalOutlets
+      ? (totalCards === 1 ? "place" : "places")
+      : (totalCards === 1 ? "outlet" : "outlets");
+
+    if (remaining > 0) {
+      const nextBatch = Math.min(state.pageSize, remaining);
+      els.loadMoreStatus.textContent = `Showing ${shown.toLocaleString()} of ${totalCards.toLocaleString()} ${unitLabel}`;
+      els.loadMoreBtn.textContent = `Show ${nextBatch} more`;
+      els.loadMoreBtn.classList.remove("hidden");
+    } else {
+      els.loadMoreStatus.textContent = `Showing all ${totalCards.toLocaleString()} ${unitLabel}`;
+      els.loadMoreBtn.classList.add("hidden");
+    }
+  }
+
+  function renderResultsPage() {
+    const totalCards = state.groupedMatches.length;
+    updateLoadMoreControls();
+
+    if (totalCards === 0) {
+      els.outletsGrid.innerHTML = "";
+      els.outletsEmpty.classList.remove("hidden");
+      syncUrlParams();
+      return;
+    }
+    els.outletsEmpty.classList.add("hidden");
+
+    const end = Math.min(totalCards, state.visibleCount);
+    const cardsHtml = [];
+    for (let k = 0; k < end; k++) {
+      cardsHtml.push(renderCardHtml(state.groupedMatches[k], k));
     }
     els.outletsGrid.innerHTML = cardsHtml.join("");
     syncUrlParams();
+  }
+
+  function appendNextBatch() {
+    const totalCards = state.groupedMatches.length;
+    const prevEnd = Math.min(totalCards, state.visibleCount);
+    state.visibleCount += state.pageSize;
+    const nextEnd = Math.min(totalCards, state.visibleCount);
+    if (nextEnd <= prevEnd) return;
+
+    const batchHtml = [];
+    for (let k = prevEnd; k < nextEnd; k++) {
+      batchHtml.push(renderCardHtml(state.groupedMatches[k], k));
+    }
+    els.outletsGrid.insertAdjacentHTML("beforeend", batchHtml.join(""));
+    updateLoadMoreControls();
   }
 
   function renderOnlineMerchants() {
@@ -720,8 +857,10 @@
     state.selectedCards.clear();
     state.cardMatchMode = "any";
     state.qrOnly = false;
+    state.groupSimilar = true;
+    state.expandedGroups.clear();
     state.sortBy = "pincode";
-    state.page = 1;
+    state.visibleCount = state.pageSize;
     els.searchInput.value = "";
     els.sortSelect.value = "pincode";
     els.radiusSelect.value = "3";
@@ -794,6 +933,7 @@
     }
     if (params.get("match") === "all") state.cardMatchMode = "all";
     if (params.get("qr") === "1") state.qrOnly = true;
+    if (params.get("group") === "0") state.groupSimilar = false;
     const sortVal = params.get("sort");
     if (sortVal === "outlet_name" || sortVal === "city" || sortVal === "pincode" || (sortVal === "distance" && state.nearbyPins)) {
       state.sortBy = sortVal;
@@ -802,10 +942,9 @@
     const ps = Number(params.get("ps"));
     if (ps === 24 || ps === 48 || ps === 96) {
       state.pageSize = ps;
+      state.visibleCount = ps;
       els.pageSizeSelect.value = String(ps);
     }
-    const pg = Number(params.get("page"));
-    if (Number.isInteger(pg) && pg > 1) state.page = pg;
 
     if (params.has("oq")) {
       state.onlineQ = params.get("oq") || "";
@@ -841,11 +980,11 @@
     }
     if (state.cardMatchMode === "all") params.set("match", "all");
     if (state.qrOnly) params.set("qr", "1");
+    if (!state.groupSimilar) params.set("group", "0");
     if (state.sortBy !== "pincode" && (state.sortBy !== "distance" || (!state.userLoc && state.nearbyPins))) {
       params.set("sort", state.sortBy);
     }
     if (state.pageSize !== 24) params.set("ps", String(state.pageSize));
-    if (state.page > 1) params.set("page", String(state.page));
     if (state.onlineQ.trim()) params.set("oq", state.onlineQ.trim());
     if (state.onlineCat) params.set("ocat", state.onlineCat);
     if (state.onlineRestoOnly) params.set("oresto", "1");
@@ -924,13 +1063,11 @@
     // Search with tiny debounce for rapid keystrokes + keyboard / and Esc shortcuts
     els.searchInput.addEventListener("input", () => {
       state.q = els.searchInput.value;
-      state.page = 1;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(computeAndRender, 80);
     });
     els.clearSearchBtn.addEventListener("click", () => {
       state.q = "";
-      state.page = 1;
       els.searchInput.value = "";
       computeAndRender();
       els.searchInput.focus();
@@ -960,7 +1097,6 @@
         } else if (document.activeElement === els.searchInput && els.searchInput.value.length > 0) {
           e.preventDefault();
           state.q = "";
-          state.page = 1;
           els.searchInput.value = "";
           computeAndRender();
         } else if (document.activeElement === els.onlineSearchInput && els.onlineSearchInput.value.length > 0) {
@@ -979,7 +1115,6 @@
       state.pincodeVal = "";
       state.nearbyPins = false;
       state.areaVal = "";
-      state.page = 1;
       computeAndRender();
     });
     els.citySelect.addEventListener("change", () => {
@@ -987,24 +1122,20 @@
       state.pincodeVal = "";
       state.nearbyPins = false;
       state.areaVal = "";
-      state.page = 1;
       computeAndRender();
     });
     els.pincodeSelect.addEventListener("change", () => {
       state.pincodeVal = els.pincodeSelect.value;
       if (!state.pincodeVal) state.nearbyPins = false;
       state.areaVal = "";
-      state.page = 1;
       computeAndRender();
     });
     els.areaSelect.addEventListener("change", () => {
       state.areaVal = els.areaSelect.value;
-      state.page = 1;
       computeAndRender();
     });
     els.categorySelect.addEventListener("change", () => {
       state.categoryVal = els.categorySelect.value;
-      state.page = 1;
       computeAndRender();
     });
 
@@ -1024,7 +1155,6 @@
           state.sortBy = "pincode";
           els.sortSelect.value = "pincode";
         }
-        state.page = 1;
         computeAndRender();
         return;
       }
@@ -1070,7 +1200,6 @@
         state.pincodeVal = "";
         state.areaVal = "";
         state.sortBy = "distance";
-        state.page = 1;
         els.radiusSelect.value = String(chosenRadius);
         els.sortSelect.value = "distance";
         computeAndRender();
@@ -1095,7 +1224,6 @@
 
     els.radiusSelect.addEventListener("change", () => {
       state.nearMeRadiusKm = Number(els.radiusSelect.value) || 3;
-      state.page = 1;
       computeAndRender();
     });
 
@@ -1123,7 +1251,6 @@
           els.sortSelect.value = "pincode";
         }
       }
-      state.page = 1;
       computeAndRender();
     });
 
@@ -1133,24 +1260,34 @@
         const bit = Number(chip.dataset.card);
         if (state.selectedCards.has(bit)) state.selectedCards.delete(bit);
         else state.selectedCards.add(bit);
-        state.page = 1;
         computeAndRender();
       });
     });
     els.chipMatchMode.addEventListener("click", () => {
       state.cardMatchMode = state.cardMatchMode === "any" ? "all" : "any";
-      state.page = 1;
       if (state.selectedCards.size > 0) computeAndRender();
       else syncChipStyles();
     });
     els.chipQr.addEventListener("click", () => {
       state.qrOnly = !state.qrOnly;
-      state.page = 1;
       computeAndRender();
+    });
+    els.chipGroupOutlets.addEventListener("click", () => {
+      state.groupSimilar = !state.groupSimilar;
+      state.expandedGroups.clear();
+      computeAndRender();
+    });
+    els.compactToggleBtn.addEventListener("click", () => {
+      state.compactView = !state.compactView;
+      try {
+        localStorage.setItem("pluxee_compact", state.compactView ? "1" : "0");
+      } catch (_) {
+        // Ignore storage errors in private mode
+      }
+      syncChipStyles();
     });
     els.sortSelect.addEventListener("change", () => {
       state.sortBy = els.sortSelect.value;
-      state.page = 1;
       computeAndRender();
     });
     els.resetFiltersBtn.addEventListener("click", resetAllFilters);
@@ -1180,12 +1317,35 @@
       else if (key === "resto") { state.selectedCards.delete(FLAG_RESTO); }
       else if (key === "dining") { state.selectedCards.delete(FLAG_DINING); }
       else if (key === "qr") { state.qrOnly = false; }
-      state.page = 1;
       computeAndRender();
     });
 
-    // Copy address button delegation
+    // Card actions: expand grouped counters + copy address
     els.outletsGrid.addEventListener("click", async (e) => {
+      const groupBtn = e.target.closest("[data-group-idx]");
+      if (groupBtn) {
+        const gIdx = Number(groupBtn.dataset.groupIdx);
+        const grp = state.groupedMatches[gIdx];
+        const card = groupBtn.closest(".outlet-card");
+        if (!grp || !card) return;
+        const willExpand = !state.expandedGroups.has(grp.key);
+        if (willExpand) {
+          state.expandedGroups.add(grp.key);
+          const existing = card.querySelector(".group-sublist");
+          if (!existing) {
+            const actionsEl = card.querySelector(".card-actions");
+            if (actionsEl) actionsEl.insertAdjacentHTML("beforebegin", buildSublistHtml(grp));
+          }
+        } else {
+          state.expandedGroups.delete(grp.key);
+          const existing = card.querySelector(".group-sublist");
+          if (existing) existing.remove();
+        }
+        groupBtn.setAttribute("aria-expanded", String(willExpand));
+        groupBtn.innerHTML = `${grp.indices.length} counters ${willExpand ? "&#9652;" : "&#9662;"}`;
+        return;
+      }
+
       const btn = e.target.closest("[data-copy]");
       if (!btn) return;
       const text = btn.dataset.copy || "";
@@ -1203,27 +1363,13 @@
     els.footerTabOnline.addEventListener("click", () => switchTab("online", true));
     els.footerTopBtn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 
-    // Pagination
+    // Batch size & Load More
     els.pageSizeSelect.addEventListener("change", () => {
       state.pageSize = Number(els.pageSizeSelect.value) || 24;
-      state.page = 1;
+      state.visibleCount = state.pageSize;
       renderResultsPage();
     });
-    els.prevPageBtn.addEventListener("click", () => {
-      if (state.page > 1) {
-        state.page--;
-        renderResultsPage();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
-    });
-    els.nextPageBtn.addEventListener("click", () => {
-      const totalPages = Math.max(1, Math.ceil(state.matchingIndices.length / state.pageSize));
-      if (state.page < totalPages) {
-        state.page++;
-        renderResultsPage();
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
-    });
+    els.loadMoreBtn.addEventListener("click", appendNextBatch);
 
     // Online brands filters
     els.onlineSearchInput.addEventListener("input", () => {
@@ -1282,6 +1428,11 @@
   async function boot() {
     initDomRefs();
     initTheme();
+    try {
+      state.compactView = localStorage.getItem("pluxee_compact") === "1";
+    } catch (_) {
+      state.compactView = false;
+    }
     if (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) {
       setFiltersExpanded(false);
     }
